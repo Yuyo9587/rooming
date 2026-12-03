@@ -114,6 +114,9 @@ tr.duptr td{background:#fff1f1}
 .legend{display:flex;gap:14px;flex-wrap:wrap;font-size:12.5px;color:var(--muted);margin:2px 0 12px}
 .legend i{display:inline-block;width:11px;height:11px;border-radius:3px;margin-right:5px;vertical-align:-1px}
 .floor{margin-bottom:18px}
+.hotelblock{margin-bottom:22px}
+.hotelhead{display:flex;align-items:center;gap:10px;flex-wrap:wrap;border-bottom:2px solid var(--line);padding-bottom:6px;margin-bottom:10px}
+.hotelhead h3{font-size:22px;margin:0}
 .floor h4{font-size:17px;margin:0 0 8px;color:var(--muted);text-transform:uppercase;letter-spacing:.6px}
 .rgrid{display:grid;grid-template-columns:repeat(auto-fill,minmax(215px,1fr));gap:10px}
 .room{background:#fff;border:1px solid var(--line);border-left:6px solid var(--libre);border-radius:11px;padding:9px 10px 8px;box-shadow:var(--shadow);position:relative;transition:transform .08s}
@@ -243,7 +246,19 @@ function defaultState(){
       {id:'t4', nombre:'Triple', cap:3, compartida:false},
       {id:'t5', nombre:'Cuádruple', cap:4, compartida:false}
     ],
-    habs:[], pers:[] };
+    hoteles:[], habs:[], pers:[] };
+}
+/* Pasa datos viejos (un solo hotel en "evento") al formato con varios hoteles */
+function migrarHoteles(st){
+  if(!Array.isArray(st.hoteles)) st.hoteles=[];
+  if(!Array.isArray(st.habs)) st.habs=[];
+  var ev=st.evento||{};
+  if(!st.hoteles.length && (st.habs.length || ev.hotel)){
+    st.hoteles.push({id:'h'+uid(), nombre:ev.hotel||'Hotel 1', direccion:ev.ciudad||'', contacto:ev.contacto||'', notas:''});
+  }
+  var ids={}; st.hoteles.forEach(function(h){ ids[h.id]=1; });
+  st.habs.forEach(function(h){ if(!h.hotelId || !ids[h.hotelId]) h.hotelId = st.hoteles.length ? st.hoteles[0].id : ''; });
+  return st;
 }
 var embedded = null;
 try { embedded = JSON.parse(document.getElementById('estado').textContent); } catch(e){}
@@ -255,6 +270,7 @@ try {
 } catch(e){}
 ['habs','pers','tipos'].forEach(function(k){ if(!Array.isArray(state[k])) state[k]=[]; });
 state.evento = Object.assign(defaultState().evento, state.evento||{});
+migrarHoteles(state);
 if(!Array.isArray(state.evento.descartados)) state.evento.descartados=[];
 state.migr = state.migr || {};
 if(!state.migr.singleMat){
@@ -265,7 +281,7 @@ if(!state.migr.singleMat){
   state.migr.singleMat=true;
 }
 
-var ui = { tab:'rooming', sel:null, q:'', fEst:'todas', fTipo:'', fPiso:'', fGen:'', qPool:'', qPers:'', fCuartel:'' };
+var ui = { tab:'rooming', sel:null, q:'', fEst:'todas', fTipo:'', fPiso:'', fGen:'', fHotel:'', qPool:'', qPers:'', fCuartel:'' };
 var undoStack = [];
 var ART = null, DL = null, MCP = null, capsReady = false;
 
@@ -308,23 +324,29 @@ function mezcla(h){
   var g = generosHab(h).filter(function(x){return x!=='N';});
   return g.length > 1;
 }
-function etiquetaHab(h){ return 'Hab. ' + h.num; }
+function hotelById(id){ for(var i=0;i<state.hoteles.length;i++) if(state.hoteles[i].id===id) return state.hoteles[i]; return null; }
+function hotelOf(h){ return hotelById(h.hotelId) || {id:'', nombre:'(sin hotel)'}; }
+function multiHotel(){ return state.hoteles.length>1; }
+function hotelIdx(id){ for(var i=0;i<state.hoteles.length;i++) if(state.hoteles[i].id===id) return i; return 999; }
+function etiquetaHab(h){ return (multiHotel()? hotelOf(h).nombre+' · ' : '')+'Hab. '+h.num; }
+function habsDeHotel(hid){ return state.habs.filter(function(h){ return h.hotelId===hid; }); }
+function lugaresDe(lista){ var c=0,o=0; lista.forEach(function(h){ if(!h.bloqueada){ c+=capOf(h); o+=occOf(h).length; } }); return {cap:c, ocup:o, libres:Math.max(0,c-o)}; }
 function cuarteles(){
   var s={}; state.pers.forEach(function(p){ var g=grupoDe(p); if(g) s[g]=1; }); return Object.keys(s).sort(natCmp);
 }
 function pisos(){
-  var s={}; state.habs.forEach(function(h){ s[h.piso||'']=1; }); return Object.keys(s).sort(natCmp);
+  var s={}; state.habs.forEach(function(h){ if(!ui.fHotel || h.hotelId===ui.fHotel) s[h.piso||'']=1; }); return Object.keys(s).sort(natCmp);
 }
 function habsOrdenadas(){
-  return state.habs.slice().sort(function(a,b){ return natCmp(a.piso||'',b.piso||'') || natCmp(a.num,b.num); });
+  return state.habs.slice().sort(function(a,b){ return (hotelIdx(a.hotelId)-hotelIdx(b.hotelId)) || natCmp(a.piso||'',b.piso||'') || natCmp(a.num,b.num); });
 }
 function advertencias(){
   var w=[];
   state.habs.forEach(function(h){
     var e=estadoHab(h);
-    if(mezcla(h)) w.push({t:'Hab. '+h.num+': mezcla hombres y mujeres', hab:h.id});
-    if(e==='sobre') w.push({t:'Hab. '+h.num+': sobrecupo ('+occOf(h).length+'/'+capOf(h)+')', hab:h.id});
-    if(h.bloqueada && occOf(h).length) w.push({t:'Hab. '+h.num+': está bloqueada y tiene gente', hab:h.id});
+    if(mezcla(h)) w.push({t:etiquetaHab(h)+': mezcla hombres y mujeres', hab:h.id});
+    if(e==='sobre') w.push({t:etiquetaHab(h)+': sobrecupo ('+occOf(h).length+'/'+capOf(h)+')', hab:h.id});
+    if(h.bloqueada && occOf(h).length) w.push({t:etiquetaHab(h)+': está bloqueada y tiene gente', hab:h.id});
   });
   var sinG = state.pers.filter(function(p){return !p.genero;}).length;
   if(sinG) w.push({t: sinG+' persona'+(sinG>1?'s':'')+' sin género cargado'});
@@ -377,7 +399,7 @@ function dupBadge(p){
   var d=dupDe(p); if(!d.length) return '';
   return ' <span class="dupb" title="Posible duplicado de: '+esc(d.map(function(x){return x.nombre;}).join(', '))+'">⚠ ¿Duplicado?</span>';
 }
-function etiquetaUbic(p){ var h=habById(p.habId); return h?'Hab. '+h.num:'sin habitación'; }
+function etiquetaUbic(p){ var h=habById(p.habId); return h?etiquetaHab(h):'sin habitación'; }
 function cardDuplicados(){
   var ps=DUP.pares; if(!ps.length) return '';
   return '<div class="card dupcard"><b>⚠ Posibles duplicados ('+ps.length+')</b>'+
@@ -431,7 +453,7 @@ function problemasAsignar(p, h){
   if(occ.length >= capOf(h)) probs.push('ya está completa ('+occ.length+'/'+capOf(h)+')');
   if(!h.mixta && p.genero && occ.some(function(o){ return o.genero && o.genero!==p.genero; }))
     probs.push('quedarían hombres y mujeres juntos');
-  dupDe(p).forEach(function(d){ if(d.habId) probs.push('parece la misma persona que '+d.nombre+', que ya está en la Hab. '+(habById(d.habId)||{}).num); });
+  dupDe(p).forEach(function(d){ if(d.habId) probs.push('parece la misma persona que '+d.nombre+', que ya está en '+etiquetaUbic(d)); });
   return probs;
 }
 function asignar(pid, hid){
@@ -439,9 +461,9 @@ function asignar(pid, hid){
   if(hid===null){ if(p.habId){ commit(function(){ p.habId=null; }); toast(p.nombre+' quedó sin habitación'); } return; }
   var h=habById(hid); if(!h || p.habId===hid) return;
   var probs=problemasAsignar(p,h);
-  var hacer=function(){ commit(function(){ p.habId=hid; p.llego = p.llego; }); toast(p.nombre+' → Hab. '+h.num); };
+  var hacer=function(){ commit(function(){ p.habId=hid; p.llego = p.llego; }); toast(p.nombre+' → '+etiquetaHab(h)); };
   if(probs.length){
-    confirmar('¿Asignar igual?', '<p>Al poner a <b>'+esc(p.nombre)+'</b> en la <b>Hab. '+esc(h.num)+'</b>: '+probs.map(esc).join(', ')+'.</p>'+
+    confirmar('¿Asignar igual?', '<p>Al poner a <b>'+esc(p.nombre)+'</b> en <b>'+esc(etiquetaHab(h))+'</b>: '+probs.map(esc).join(', ')+'.</p>'+
       (probs.indexOf('quedarían hombres y mujeres juntos')>-1?'<p class="muted small">Si es una pareja o familia, marcá la habitación como <b>“mixta permitida”</b> y no vuelve a avisar.</p>':''),
       'Asignar igual').then(function(ok){ if(ok) hacer(); });
   } else hacer();
@@ -450,6 +472,7 @@ function autoAsignar(){
   var libres = state.pers.filter(function(p){ return !p.habId; });
   if(!libres.length){ toast('No hay personas sin habitación'); return; }
   var res={ok:0, no:0, sinG:0, dup:0};
+  var soloHotel = ui.fHotel ? hotelById(ui.fHotel) : null;
   commit(function(){
     var grupos={};
     libres.forEach(function(p){ var k=(p.genero||'?')+'|'+grupoDe(p).toLowerCase(); (grupos[k]=grupos[k]||[]).push(p); });
@@ -462,6 +485,7 @@ function autoAsignar(){
         var resto=g.length-i, best=null, bs=-1e9;
         state.habs.forEach(function(h){
           if(h.bloqueada) return;
+          if(soloHotel && h.hotelId!==soloHotel.id) return;
           var occ=occOf(h), c=capOf(h);
           if(occ.length>=c) return;
           if(occ.some(function(o){return !o.genero;})) return;
@@ -469,6 +493,7 @@ function autoAsignar(){
           var s=0;
           s += occ.filter(function(o){ return grupoDe(o) && grupoDe(o).toLowerCase()===grupoDe(p).toLowerCase(); }).length*100;
           if(occ.length) s+=40;
+          if(multiHotel() && state.pers.some(function(o){ var oh=habById(o.habId); return oh && oh.id!==h.id && oh.hotelId===h.hotelId && grupoDe(o) && grupoDe(o).toLowerCase()===grupoDe(p).toLowerCase(); })) s+=25;
           s -= Math.abs((c-occ.length) - resto)*8;
           if(tipoOf(h).compartida) s-=60;
           if(h.mixta) s-=30;
@@ -478,7 +503,7 @@ function autoAsignar(){
       });
     });
   });
-  var msg = res.ok+' asignada'+(res.ok!==1?'s':'');
+  var msg = res.ok+' asignada'+(res.ok!==1?'s':'')+(soloHotel?' en '+soloHotel.nombre:'');
   if(res.no) msg += ' · '+res.no+' sin lugar compatible';
   if(res.sinG) msg += ' · '+res.sinG+' sin género (no se asignaron)';
   if(res.dup) msg += ' · '+res.dup+' posible'+(res.dup!==1?'s':'')+' duplicado'+(res.dup!==1?'s':'')+' (no se asignaron)';
@@ -513,7 +538,7 @@ document.addEventListener('keydown', function(e){
 });
 
 /* ---------- shell ---------- */
-var TABS=[['rooming','Rooming'],['habitaciones','Habitaciones'],['personas','Personas'],['evento','Reunión y respaldo']];
+var TABS=[['rooming','Rooming'],['habitaciones','Hoteles y habitaciones'],['personas','Personas'],['evento','Reunión y respaldo']];
 function renderShell(){
   $('#app').innerHTML =
     '<header class="top">'+
@@ -534,9 +559,10 @@ function renderShell(){
 }
 function renderHeader(){
   var e=state.evento;
-  var sub=[e.hotel, e.ciudad].filter(Boolean).join(' · ');
+  var hn=state.hoteles.map(function(h){return h.nombre;}).filter(Boolean);
+  var sub=[hn.length>2? hn.length+' hoteles' : hn.join(' + '), e.ciudad].filter(Boolean).join(' · ');
   if(e.fechaIn) sub += (sub?' · ':'')+fmtFecha(e.fechaIn)+(e.fechaOut?' al '+fmtFecha(e.fechaOut):'')+(noches()?' ('+noches()+' noche'+(noches()>1?'s':'')+')':'');
-  $('#evhead').innerHTML='<h1>'+esc(e.nombre||'Reunión Federativa')+'</h1><div class="sub">'+(esc(sub)||'Configurá el hotel y las fechas en “Reunión y respaldo”')+'</div>';
+  $('#evhead').innerHTML='<h1>'+esc(e.nombre||'Reunión Federativa')+'</h1><div class="sub">'+(esc(sub)||'Cargá los hoteles en “Hoteles y habitaciones” y las fechas en “Reunión y respaldo”')+'</div>';
   $('#tabs').innerHTML=TABS.map(function(t){ return '<a href="#'+t[0]+'" class="'+(ui.tab===t[0]?'on':'')+'">'+t[1]+'</a>'; }).join('');
   var ss=$('#savestate'), bs=$('#bSave');
   if(!capsReady){ ss.textContent=''; }
@@ -594,13 +620,14 @@ function roomCard(h){
   '</div>';
 }
 function filtraHab(h){
+  if(ui.fHotel && h.hotelId!==ui.fHotel) return false;
   var est=estadoHab(h);
   if(ui.fEst!=='todas'){
     if(ui.fEst==='completa' && !(est==='completa'||est==='sobre')) return false;
     if(ui.fEst!=='completa' && est!==ui.fEst) return false;
   }
   if(ui.fTipo && h.tipoId!==ui.fTipo) return false;
-  if(ui.fPiso!=='' && ui.fPiso!==undefined && ui.fPiso!==null && ui.fPiso!=='__todos' && (h.piso||'')!==ui.fPiso) return false;
+  if(ui.fPiso && ui.fPiso!=='__todos' && (h.piso||'')!==(ui.fPiso==='__sin'?'':ui.fPiso)) return false;
   if(ui.fGen){
     var g=generosHab(h).filter(function(x){return x!=='N';});
     if(ui.fGen==='H' && !(g.length===1&&g[0]==='H')) return false;
@@ -609,20 +636,26 @@ function filtraHab(h){
   }
   if(ui.q){
     var q=ui.q.toLowerCase();
-    var txt=(h.num+' '+tipoOf(h).nombre+' '+(h.notas||'')+' '+occOf(h).map(function(p){return p.nombre+' '+grupoDe(p);}).join(' ')).toLowerCase();
+    var txt=(h.num+' '+hotelOf(h).nombre+' '+tipoOf(h).nombre+' '+(h.notas||'')+' '+occOf(h).map(function(p){return p.nombre+' '+grupoDe(p);}).join(' ')).toLowerCase();
     if(txt.indexOf(q)<0) return false;
   }
   return true;
 }
 function renderRooming(v){
   if(!state.habs.length){
-    v.innerHTML='<div class="card empty-state"><h2>Todavía no cargaste habitaciones</h2><p class="muted">Primero definí qué habitaciones te da el hotel (simples, dobles, triples…). Después cargás la gente y la vas acomodando.</p>'+
-      '<div class="row" style="justify-content:center;margin-top:14px"><a class="btn primary" href="#habitaciones">+ Cargar habitaciones</a><button class="btn" id="bDemo">Ver con datos de ejemplo</button></div>'+(state.pers.length?'':'<p class="small muted" style="margin-top:14px">¿La gente se anota por Google Forms? En <a href="#personas">Personas</a> pegás el link de la planilla y la traés.</p>')+'</div>';
+    v.innerHTML='<div class="card empty-state"><h2>Todavía no cargaste habitaciones</h2><p class="muted">Primero cargá el hotel (o los hoteles) y las habitaciones que te da cada uno (simples, dobles, triples…). Después cargás la gente y la vas acomodando.</p>'+
+      '<div class="row" style="justify-content:center;margin-top:14px"><a class="btn primary" href="#habitaciones">+ Cargar hoteles y habitaciones</a><button class="btn" id="bDemo">Ver con datos de ejemplo</button></div>'+(state.pers.length?'':'<p class="small muted" style="margin-top:14px">¿La gente se anota por Google Forms? En <a href="#personas">Personas</a> pegás el link de la planilla y la traés.</p>')+'</div>';
     $('#bDemo').onclick=cargarEjemplo; return;
   }
-  var H=state.habs, P=state.pers;
+  if(ui.fHotel && !hotelById(ui.fHotel)) ui.fHotel='';
+  var H=ui.fHotel? habsDeHotel(ui.fHotel) : state.habs, P=state.pers;
   var cnt={libre:0,parcial:0,completa:0,sobre:0,bloq:0}; H.forEach(function(h){ cnt[estadoHab(h)]++; });
   var camas=0, ocup=0; H.forEach(function(h){ if(!h.bloqueada){ camas+=capOf(h); ocup+=occOf(h).length; } });
+  var libresTotal=lugaresDe(state.habs).libres;
+  var hotelesHtml = multiHotel() ? '<div style="margin-top:8px;border-top:1px solid var(--line);padding-top:8px">'+state.hoteles.map(function(ht){
+      var L=lugaresDe(habsDeHotel(ht.id));
+      return '<div class="row small" style="justify-content:space-between;padding:2px 0;cursor:pointer'+(ui.fHotel===ht.id?';font-weight:700':'')+'" data-hotelfilt="'+ht.id+'"><span>🏨 '+esc(ht.nombre)+'</span><span class="muted">'+L.ocup+'/'+L.cap+' · <span style="color:var(--libre);font-weight:700">'+L.libres+' libres</span></span></div>';
+    }).join('')+'</div>' : '';
   var asign=P.filter(function(p){return p.habId;}).length;
   var nH=P.filter(function(p){return p.genero==='H';}).length, nM=P.filter(function(p){return p.genero==='M';}).length;
   var llegaron=P.filter(function(p){return p.llego;}).length;
@@ -641,9 +674,11 @@ function renderRooming(v){
       '<div class="stat parcial"><b>'+cnt.parcial+'</b><span>A medio ocupar</span></div>'+
       '<div class="stat completa"><b>'+(cnt.completa+cnt.sobre)+'</b><span>Completas</span></div>'+
       '<div class="stat"><b>'+libresCamas+'</b><span>Lugares libres</span></div>'+
+      (ui.fHotel?'<div class="stat wide" style="background:#fff;border-style:dashed"><span>Mostrando solo: <b>'+esc(hotelById(ui.fHotel).nombre)+'</b></span></div>':'')+
       '<div class="stat wide"><span title="Se cuenta por personas: una matrimonial son 2 lugares, una single matrimonial 1.">Ocupación: '+ocup+' de '+camas+' lugares ('+pct+'%)'+(cnt.bloq?' · '+cnt.bloq+' bloqueada'+(cnt.bloq>1?'s':''):'')+'</span><div class="bar"><i style="width:'+pct+'%;background:var(--accent)"></i></div>'+
         '<div class="small muted" style="margin-top:6px">'+P.length+' personas · <span style="color:var(--h);font-weight:700">'+nH+' H</span> · <span style="color:var(--m);font-weight:700">'+nM+' M</span>'+(llegaron?' · '+llegaron+' llegaron':'')+'</div>'+
-        (faltan>libresCamas?'<div class="small" style="color:var(--sobre);font-weight:700;margin-top:4px">⚠ Faltan '+(faltan-libresCamas)+' lugar'+((faltan-libresCamas)!==1?'es':'')+' para los que quedan sin ubicar</div>':'')+
+        (faltan>libresTotal?'<div class="small" style="color:var(--sobre);font-weight:700;margin-top:4px">⚠ Faltan '+(faltan-libresTotal)+' lugar'+((faltan-libresTotal)!==1?'es':'')+' para los que quedan sin ubicar</div>':'')+
+        hotelesHtml+
       '</div>'+
     '</div></div>'+
     cardDuplicados()+
@@ -652,7 +687,7 @@ function renderRooming(v){
       '<div class="row" style="justify-content:space-between"><h3 style="margin:0">Sin habitación ('+faltan+')</h3><button class="btn sm" id="bAddP">+ Persona</button></div>'+
       '<div id="pendBox">'+bannerPend()+'</div>'+
       '<div class="row" style="margin-top:8px"><input type="search" id="qPool" placeholder="Buscar nombre o cuartel" value="'+esc(ui.qPool)+'" style="flex:1"></div>'+
-      '<div class="row" style="margin-top:8px">'+((MCP ? sheetIdDe(state.evento.sheetUrl) : (capsReady && !ART && urlCsvWeb(state.evento.sheetUrl)))?'<button class="btn sm" id="bTraer2" title="Traer los que se anotaron en el formulario">⟳ Formulario</button>':'')+'<button class="btn sm" id="bAuto" '+(faltan?'':'disabled')+'>⚡ Auto-asignar</button><button class="btn sm ghost" id="bVaciar" '+(asign?'':'disabled')+'>Vaciar todo</button></div>'+
+      '<div class="row" style="margin-top:8px">'+((MCP ? sheetIdDe(state.evento.sheetUrl) : (capsReady && !ART && urlCsvWeb(state.evento.sheetUrl)))?'<button class="btn sm" id="bTraer2" title="Traer los que se anotaron en el formulario">⟳ Formulario</button>':'')+'<button class="btn sm" id="bAuto" '+(faltan?'':'disabled')+' title="'+(ui.fHotel?'Ubica solo en '+esc(hotelById(ui.fHotel).nombre):'Ubica en todos los hoteles')+'">⚡ Auto-asignar'+(ui.fHotel?' acá':'')+'</button><button class="btn sm ghost" id="bVaciar" '+(asign?'':'disabled')+'>Vaciar todo</button></div>'+
       '<div class="pool-list">'+(pool.length?pool.map(function(p){return personaChip(p);}).join(''):'<div class="muted small" style="padding:10px 4px">'+(P.length?(faltan?'Sin resultados':'¡Todos tienen habitación! 🎉'):'Traé los inscriptos del formulario o cargalos en la pestaña <a href="#personas">Personas</a>.')+'</div>')+'</div>'+
       '<div class="small muted" style="margin-top:8px">Arrastrá a una habitación, o tocá un nombre y después la habitación.</div>'+
     '</div>'+
@@ -663,21 +698,34 @@ function renderRooming(v){
 
   var ests=[['todas','Todas'],['libre','Libres'],['parcial','Medio ocupar'],['completa','Completas'],['bloq','Bloqueadas']];
   var filtros =
+    (multiHotel()?'<div class="filters"><div class="seg" id="fHotel"><button data-v="" class="'+(!ui.fHotel?'on':'')+'">Todos los hoteles</button>'+
+      state.hoteles.map(function(ht){ return '<button data-v="'+ht.id+'" class="'+(ui.fHotel===ht.id?'on':'')+'">🏨 '+esc(ht.nombre)+'</button>'; }).join('')+'</div></div>':'')+
     '<div class="filters">'+
       '<input type="search" id="qRooms" placeholder="Buscar habitación, persona o cuartel" value="'+esc(ui.q)+'" style="flex:1;min-width:180px">'+
       '<div class="seg" id="fEst">'+ests.map(function(e){return '<button data-v="'+e[0]+'" class="'+(ui.fEst===e[0]?'on':'')+'">'+e[1]+'</button>';}).join('')+'</div>'+
       '<select id="fTipo"><option value="">Todos los tipos</option>'+state.tipos.map(function(t){return '<option value="'+t.id+'"'+(ui.fTipo===t.id?' selected':'')+'>'+esc(t.nombre)+'</option>';}).join('')+'</select>'+
-      (pisos().length>1?'<select id="fPiso"><option value="__todos">Todos los pisos</option>'+pisos().map(function(p){return '<option value="'+esc(p)+'"'+(ui.fPiso===p?' selected':'')+'>'+(p?'Piso '+esc(p):'Sin piso')+'</option>';}).join('')+'</select>':'')+
+      (pisos().length>1?'<select id="fPiso"><option value="__todos">Todos los pisos</option>'+pisos().map(function(p){ var v=p||'__sin'; return '<option value="'+esc(v)+'"'+(ui.fPiso===v?' selected':'')+'>'+(p?'Piso '+esc(p):'Sin piso')+'</option>';}).join('')+'</select>':'')+
       '<select id="fGen"><option value="">H y M</option><option value="H"'+(ui.fGen==='H'?' selected':'')+'>Solo hombres</option><option value="M"'+(ui.fGen==='M'?' selected':'')+'>Solo mujeres</option><option value="mix"'+(ui.fGen==='mix'?' selected':'')+'>Mixtas</option></select>'+
     '</div>'+
     '<div class="legend"><span><i style="background:var(--libre)"></i>Libre</span><span><i style="background:var(--parcial)"></i>A medio ocupar</span><span><i style="background:var(--completa)"></i>Completa</span><span><i style="background:var(--sobre)"></i>Sobrecupo</span><span><i style="background:var(--bloq)"></i>Bloqueada</span><span><i style="background:var(--h)"></i>Hombre</span><span><i style="background:var(--m)"></i>Mujer</span><span>Cada rayita = 1 lugar (una matrimonial tiene 2)</span></div>';
 
   var lista=habsOrdenadas().filter(filtraHab);
-  var porPiso={}, ordenP=[];
-  lista.forEach(function(h){ var k=h.piso||''; if(!porPiso[k]){porPiso[k]=[];ordenP.push(k);} porPiso[k].push(h); });
-  var cuerpo = lista.length ? ordenP.map(function(k){
-    return '<div class="floor">'+(ordenP.length>1||k?'<h4>'+(k?'Piso '+esc(k):'Sin piso')+' <span class="small">· '+porPiso[k].length+' hab.</span></h4>':'')+'<div class="rgrid">'+porPiso[k].map(roomCard).join('')+'</div></div>';
-  }).join('') : '<div class="card muted">Ninguna habitación coincide con el filtro.</div>';
+  var bloquePisos=function(hs){
+    var porPiso={}, ordenP=[];
+    hs.forEach(function(h){ var k=h.piso||''; if(!porPiso[k]){porPiso[k]=[];ordenP.push(k);} porPiso[k].push(h); });
+    return ordenP.map(function(k){
+      return '<div class="floor">'+(ordenP.length>1||k?'<h4>'+(k?'Piso '+esc(k):'Sin piso')+' <span class="small">· '+porPiso[k].length+' hab.</span></h4>':'')+'<div class="rgrid">'+porPiso[k].map(roomCard).join('')+'</div></div>';
+    }).join('');
+  };
+  var cuerpo;
+  if(!lista.length) cuerpo='<div class="card muted">Ninguna habitación coincide con el filtro.</div>';
+  else if(multiHotel()){
+    cuerpo=state.hoteles.map(function(ht){
+      var hs=lista.filter(function(h){ return h.hotelId===ht.id; }); if(!hs.length) return '';
+      var L=lugaresDe(habsDeHotel(ht.id));
+      return '<div class="hotelblock"><div class="hotelhead"><h3>🏨 '+esc(ht.nombre)+'</h3><span class="small muted">'+esc([ht.direccion].filter(Boolean).join(' · '))+'</span><span class="pill libre" style="margin-left:auto">'+L.libres+' lugares libres de '+L.cap+'</span></div>'+bloquePisos(hs)+'</div>';
+    }).join('');
+  } else cuerpo=bloquePisos(lista);
 
   v.innerHTML='<div class="board">'+side+'<section>'+banner+filtros+cuerpo+'</section></div>';
 
@@ -685,6 +733,8 @@ function renderRooming(v){
   var qr=$('#qRooms'); qr.oninput=function(){ ui.q=qr.value; var pos=qr.selectionStart; render(); var n=$('#qRooms'); n.focus(); try{n.setSelectionRange(pos,pos);}catch(e){} };
   var qp=$('#qPool'); qp.oninput=function(){ ui.qPool=qp.value; var pos=qp.selectionStart; render(); var n=$('#qPool'); n.focus(); try{n.setSelectionRange(pos,pos);}catch(e){} };
   $all('#fEst button').forEach(function(b){ b.onclick=function(){ ui.fEst=b.dataset.v; render(); }; });
+  $all('#fHotel button').forEach(function(b){ b.onclick=function(){ ui.fHotel=b.dataset.v; ui.fPiso=''; render(); }; });
+  $all('[data-hotelfilt]').forEach(function(d){ d.onclick=function(){ ui.fHotel = ui.fHotel===d.dataset.hotelfilt ? '' : d.dataset.hotelfilt; ui.fPiso=''; render(); }; });
   $('#fTipo').onchange=function(e){ ui.fTipo=e.target.value; render(); };
   if($('#fPiso')) $('#fPiso').onchange=function(e){ ui.fPiso=e.target.value==='__todos'?'':e.target.value; if(e.target.value==='__todos') ui.fPiso=''; render(); };
   $('#fGen').onchange=function(e){ ui.fGen=e.target.value; render(); };
@@ -735,9 +785,14 @@ function bindViewEvents(){
 
 /* ---------- modal persona / habitación ---------- */
 function opcionesHab(selId){
-  return '<option value="">— Sin habitación —</option>'+habsOrdenadas().map(function(h){
+  var opt=function(h){
     var o=occOf(h).length, c=capOf(h);
     return '<option value="'+h.id+'"'+(selId===h.id?' selected':'')+'>Hab. '+esc(h.num)+' · '+esc(tipoOf(h).nombre)+' ('+o+'/'+c+')'+(h.bloqueada?' · bloqueada':'')+'</option>';
+  };
+  var hs=habsOrdenadas();
+  if(!multiHotel()) return '<option value="">— Sin habitación —</option>'+hs.map(opt).join('');
+  return '<option value="">— Sin habitación —</option>'+state.hoteles.map(function(ht){
+    return '<optgroup label="'+esc(ht.nombre)+'">'+hs.filter(function(h){return h.hotelId===ht.id;}).map(opt).join('')+'</optgroup>';
   }).join('');
 }
 function editarPersona(pid){
@@ -781,10 +836,11 @@ function editarHab(hid){
   var h=habById(hid); if(!h) return;
   var occ=occOf(h);
   var md=abrirModal(
-    '<h2>Habitación '+esc(h.num)+'</h2>'+
+    '<h2>'+esc(etiquetaHab(h))+'</h2>'+
     '<div class="grid2">'+
       '<label class="f">Número / nombre<input type="text" id="hNum" value="'+esc(h.num)+'"></label>'+
       '<label class="f">Piso<input type="text" id="hPiso" value="'+esc(h.piso)+'"></label>'+
+      (multiHotel()?'<label class="f" style="grid-column:1/-1">Hotel<select id="hHot">'+state.hoteles.map(function(ht){return '<option value="'+ht.id+'"'+(ht.id===h.hotelId?' selected':'')+'>'+esc(ht.nombre)+'</option>';}).join('')+'</select></label>':'')+
       '<label class="f" style="grid-column:1/-1">Tipo<select id="hTipo">'+state.tipos.map(function(t){return '<option value="'+t.id+'"'+(t.id===h.tipoId?' selected':'')+'>'+esc(t.nombre)+' ('+t.cap+')</option>';}).join('')+'</select></label>'+
       '<label class="f" style="grid-column:1/-1">Notas (vista, accesible, reservada para…)<input type="text" id="hNot" value="'+esc(h.notas)+'"></label>'+
       '<label class="chk"><input type="checkbox" id="hMix"'+(h.mixta?' checked':'')+'> Mixta permitida (pareja / familia)</label>'+
@@ -797,56 +853,104 @@ function editarHab(hid){
   $('#hDel',md).onclick=function(){ cerrarModal(); borrarHab(hid); };
   $('#hOk',md).onclick=function(){
     var num=$('#hNum',md).value.trim()||h.num;
-    var d={num:num, piso:$('#hPiso',md).value.trim(), tipoId:$('#hTipo',md).value, notas:$('#hNot',md).value.trim(), mixta:$('#hMix',md).checked, bloqueada:$('#hBlo',md).checked};
+    var d={num:num, hotelId:($('#hHot',md)?$('#hHot',md).value:h.hotelId), piso:$('#hPiso',md).value.trim(), tipoId:$('#hTipo',md).value, notas:$('#hNot',md).value.trim(), mixta:$('#hMix',md).checked, bloqueada:$('#hBlo',md).checked};
     cerrarModal(); commit(function(){ Object.assign(h,d); });
   };
 }
 function borrarHab(hid){
   var h=habById(hid); var occ=occOf(h);
-  confirmar('Eliminar habitación','<p>¿Eliminar la <b>Hab. '+esc(h.num)+'</b>?'+(occ.length?' Sus '+occ.length+' ocupante'+(occ.length>1?'s':'')+' vuelven a “Sin habitación”.':'')+'</p>','Eliminar',true).then(function(ok){
+  confirmar('Eliminar habitación','<p>¿Eliminar <b>'+esc(etiquetaHab(h))+'</b>?'+(occ.length?' Sus '+occ.length+' ocupante'+(occ.length>1?'s':'')+' vuelven a “Sin habitación”.':'')+'</p>','Eliminar',true).then(function(ok){
     if(ok) commit(function(){ state.pers.forEach(function(p){ if(p.habId===hid) p.habId=null; }); state.habs=state.habs.filter(function(x){return x.id!==hid;}); });
   });
 }
 
 /* ---------- vista Habitaciones ---------- */
 function renderHabitaciones(v){
-  var resumen=state.tipos.map(function(t){
-    var hs=state.habs.filter(function(h){return h.tipoId===t.id;});
-    return {t:t, n:hs.length};
-  });
-  var totCamas=0; state.habs.forEach(function(h){ if(!h.bloqueada) totCamas+=capOf(h); });
+  var H=state.hoteles;
+  if(ui.cbHotel && !hotelById(ui.cbHotel)) ui.cbHotel='';
+  var cbHotel = ui.cbHotel || (H[0] && H[0].id) || '';
+  var resumen=state.tipos.map(function(t){ return {t:t, n:state.habs.filter(function(h){return h.tipoId===t.id;}).length}; });
+  var tot=lugaresDe(state.habs);
+  var optHoteles=function(sel){ return H.map(function(ht){ return '<option value="'+ht.id+'"'+(ht.id===sel?' selected':'')+'>'+esc(ht.nombre)+'</option>'; }).join(''); };
+  var filaHab=function(h){
+    return '<tr data-hid="'+h.id+'"><td><input type="text" data-hf="num" value="'+esc(h.num)+'" style="width:70px"></td><td><input type="text" data-hf="piso" value="'+esc(h.piso)+'" style="width:55px"></td>'+
+      '<td><select data-hf="tipoId">'+state.tipos.map(function(t){return '<option value="'+t.id+'"'+(t.id===h.tipoId?' selected':'')+'>'+esc(t.nombre)+'</option>';}).join('')+'</select></td>'+
+      (multiHotel()?'<td><select data-hf="hotelId" title="Pasar a otro hotel" style="min-width:130px">'+optHoteles(h.hotelId)+'</select></td>':'')+
+      '<td><input type="checkbox" data-hf="mixta"'+(h.mixta?' checked':'')+'></td><td><input type="checkbox" data-hf="bloqueada"'+(h.bloqueada?' checked':'')+'></td>'+
+      '<td><input type="text" data-hf="notas" value="'+esc(h.notas)+'"></td><td>'+occOf(h).length+'/'+capOf(h)+'</td><td><button class="ib" data-delhab="'+h.id+'" title="Eliminar">🗑</button></td></tr>';
+  };
+  var cabeza='<thead><tr><th>Nº</th><th>Piso</th><th>Tipo</th>'+(multiHotel()?'<th>Hotel</th>':'')+'<th title="Mixta permitida">Mixta</th><th title="Bloqueada">Bloq.</th><th>Notas</th><th>Ocup.</th><th></th></tr></thead>';
+  var ordenadas=habsOrdenadas();
+  var tablas = !state.habs.length ? '<p class="muted">Todavía no hay habitaciones. Crealas con el formulario de la izquierda.</p>' :
+    H.map(function(ht){
+      var hs=ordenadas.filter(function(h){return h.hotelId===ht.id;}); var L=lugaresDe(hs);
+      return '<div style="margin-top:14px"><div class="hotelhead"><h3>🏨 '+esc(ht.nombre)+'</h3><span class="small muted">'+hs.length+' hab. · '+L.cap+' lugares</span></div>'+
+        (hs.length?'<div class="tblwrap"><table class="tbl">'+cabeza+'<tbody>'+hs.map(filaHab).join('')+'</tbody></table></div>':'<p class="small muted">Este hotel todavía no tiene habitaciones.</p>')+'</div>';
+    }).join('');
+
   v.innerHTML=
   '<div class="cols">'+
    '<div class="stack">'+
-    '<div class="card"><h2>1 · Tipos de habitación</h2><p class="small muted" style="margin-top:-4px">Definí los tipos que tiene el hotel y cuántas personas entran en cada uno. “Cama compartida” = matrimonial: el auto-asignar la deja para el final.</p>'+
+    '<div class="card"><h2>1 · Hoteles del evento</h2><p class="small muted" style="margin-top:-4px">Cargá todos los hoteles que usa este evento. Cada uno tiene sus propias habitaciones.</p>'+
+     (H.length?'<div class="tblwrap"><table class="tbl"><thead><tr><th>Nombre</th><th>Dirección / ciudad</th><th>Contacto</th><th>Hab.</th><th></th></tr></thead><tbody>'+
+       H.map(function(ht){ var n=habsDeHotel(ht.id).length; return '<tr data-hotid="'+ht.id+'"><td><input type="text" data-hof="nombre" value="'+esc(ht.nombre)+'"></td><td><input type="text" data-hof="direccion" value="'+esc(ht.direccion)+'"></td><td><input type="text" data-hof="contacto" value="'+esc(ht.contacto)+'" placeholder="Tel. / mail"></td><td>'+n+'</td><td><button class="ib" data-delhotel="'+ht.id+'" title="Eliminar hotel">🗑</button></td></tr>'; }).join('')+
+       '</tbody></table></div>':'<p class="small" style="color:var(--parcial);font-weight:600">Todavía no hay hoteles. Agregá el primero.</p>')+
+     '<div class="row" style="margin-top:10px"><input type="text" id="nhNom" placeholder="Nombre del hotel" style="flex:1"><button class="btn primary" id="bAddHotel">+ Agregar hotel</button></div>'+
+    '</div>'+
+    '<div class="card"><h2>2 · Tipos de habitación</h2><p class="small muted" style="margin-top:-4px">Valen para todos los hoteles. Cuántas personas entran en cada tipo. “Cama compartida” = matrimonial: el auto-asignar la deja para el final.</p>'+
      '<div class="tblwrap"><table class="tbl"><thead><tr><th>Nombre</th><th>Personas</th><th>Cama compartida</th><th>Hab.</th><th></th></tr></thead><tbody>'+
      resumen.map(function(r){ var t=r.t; return '<tr data-tid="'+t.id+'"><td><input type="text" data-tf="nombre" value="'+esc(t.nombre)+'"></td><td><input type="number" min="1" max="20" data-tf="cap" value="'+t.cap+'"></td><td><input type="checkbox" data-tf="compartida"'+(t.compartida?' checked':'')+'></td><td>'+r.n+'</td><td><button class="ib" data-deltipo="'+t.id+'" title="Eliminar tipo">🗑</button></td></tr>'; }).join('')+
      '</tbody></table></div>'+
      '<div class="row" style="margin-top:10px"><input type="text" id="ntNom" placeholder="Ej: Suite, Dúplex, Quíntuple…" style="flex:1"><input type="number" id="ntCap" min="1" max="20" value="2" style="width:70px" title="Personas"><button class="btn" id="bAddTipo">+ Agregar tipo</button></div>'+
     '</div>'+
-    '<div class="card"><h2>2 · Crear habitaciones</h2><p class="small muted" style="margin-top:-4px">Cargá varias de una vez: por ejemplo 6 dobles en el piso 2 desde la 201.</p>'+
+    '<div class="card"><h2>3 · Crear habitaciones</h2><p class="small muted" style="margin-top:-4px">Cargá varias de una vez: por ejemplo 6 dobles en el piso 2 desde la 201.</p>'+
+     (H.length?
      '<div class="grid2">'+
+      '<label class="f" style="grid-column:1/-1">Hotel<select id="cbHotel">'+optHoteles(cbHotel)+'</select></label>'+
       '<label class="f">Tipo<select id="cbTipo">'+state.tipos.map(function(t){return '<option value="'+t.id+'">'+esc(t.nombre)+' ('+t.cap+')</option>';}).join('')+'</select></label>'+
       '<label class="f">Cantidad<input type="number" id="cbCant" min="1" max="200" value="1"></label>'+
       '<label class="f">Piso (opcional)<input type="text" id="cbPiso" placeholder="1, 2, PB…"></label>'+
       '<label class="f">Número de la primera<input type="text" id="cbDesde" placeholder="101"></label>'+
      '</div>'+
-     '<div class="row" style="margin-top:12px"><button class="btn primary" id="bCrear">Crear habitaciones</button><span class="small muted" id="cbPrev"></span></div>'+
+     '<div class="row" style="margin-top:12px"><button class="btn primary" id="bCrear">Crear habitaciones</button><span class="small muted" id="cbPrev"></span></div>'
+     : '<p class="small muted">Primero agregá un hotel en el paso 1.</p>')+
     '</div>'+
    '</div>'+
-   '<div class="card"><h2>3 · Habitaciones del hotel ('+state.habs.length+')</h2><p class="small muted" style="margin-top:-4px">'+totCamas+' lugares (personas que se pueden alojar)'+(state.habs.length?' · '+resumen.filter(function(r){return r.n;}).map(function(r){return r.n+' '+esc(r.t.nombre.toLowerCase());}).join(', '):'')+'</p>'+
-    (state.habs.length?
-    '<div class="tblwrap"><table class="tbl"><thead><tr><th>Nº</th><th>Piso</th><th>Tipo</th><th title="Mixta permitida">Mixta</th><th title="Bloqueada">Bloq.</th><th>Notas</th><th>Ocup.</th><th></th></tr></thead><tbody>'+
-     habsOrdenadas().map(function(h){
-      return '<tr data-hid="'+h.id+'"><td><input type="text" data-hf="num" value="'+esc(h.num)+'" style="width:70px"></td><td><input type="text" data-hf="piso" value="'+esc(h.piso)+'" style="width:55px"></td>'+
-       '<td><select data-hf="tipoId">'+state.tipos.map(function(t){return '<option value="'+t.id+'"'+(t.id===h.tipoId?' selected':'')+'>'+esc(t.nombre)+'</option>';}).join('')+'</select></td>'+
-       '<td><input type="checkbox" data-hf="mixta"'+(h.mixta?' checked':'')+'></td><td><input type="checkbox" data-hf="bloqueada"'+(h.bloqueada?' checked':'')+'></td>'+
-       '<td><input type="text" data-hf="notas" value="'+esc(h.notas)+'"></td><td>'+occOf(h).length+'/'+capOf(h)+'</td><td><button class="ib" data-delhab="'+h.id+'" title="Eliminar">🗑</button></td></tr>';
-     }).join('')+
-    '</tbody></table></div>' : '<p class="muted">Todavía no hay habitaciones. Crealas con el formulario de la izquierda.</p>')+
+   '<div class="card"><h2>4 · Habitaciones ('+state.habs.length+')</h2><p class="small muted" style="margin-top:-4px">'+tot.cap+' lugares en total (personas que se pueden alojar)'+(state.habs.length?' · '+resumen.filter(function(r){return r.n;}).map(function(r){return r.n+' '+esc(r.t.nombre.toLowerCase());}).join(', '):'')+'</p>'+
+    tablas+
    '</div>'+
   '</div>';
 
+  // hoteles
+  $('#bAddHotel').onclick=function(){
+    var n=$('#nhNom').value.trim(); if(!n){ $('#nhNom').focus(); toast('Escribí el nombre del hotel'); return; }
+    var id='h'+uid();
+    commit(function(){ state.hoteles.push({id:id, nombre:n, direccion:'', contacto:'', notas:''}); });
+    ui.cbHotel=id; render(); toast('Agregado: '+n);
+  };
+  $('#nhNom').addEventListener('keydown',function(e){ if(e.key==='Enter') $('#bAddHotel').click(); });
+  $all('[data-hotid]').forEach(function(tr){
+    var ht=hotelById(tr.dataset.hotid);
+    $all('[data-hof]',tr).forEach(function(inp){ inp.onchange=function(){
+      var f=inp.dataset.hof, val=inp.value.trim();
+      if(f==='nombre' && !val){ inp.value=ht.nombre; return; }
+      commit(function(){ ht[f]=val; });
+    }; });
+  });
+  $all('[data-delhotel]').forEach(function(b){ b.onclick=function(){
+    var ht=hotelById(b.dataset.delhotel), hs=habsDeHotel(ht.id);
+    var ocup=state.pers.filter(function(p){ var h=habById(p.habId); return h && h.hotelId===ht.id; }).length;
+    confirmar('Eliminar hotel','<p>¿Eliminar <b>'+esc(ht.nombre)+'</b>?'+(hs.length?' Se borran sus '+hs.length+' habitaciones'+(ocup?' y '+ocup+' persona'+(ocup>1?'s':'')+' vuelven a “Sin habitación”':'')+'.':'')+'</p>','Eliminar',true).then(function(ok){
+      if(!ok) return;
+      commit(function(){
+        var ids={}; hs.forEach(function(h){ ids[h.id]=1; });
+        state.pers.forEach(function(p){ if(ids[p.habId]) p.habId=null; });
+        state.habs=state.habs.filter(function(h){ return !ids[h.id]; });
+        state.hoteles=state.hoteles.filter(function(x){ return x.id!==ht.id; });
+      });
+      if(ui.fHotel===ht.id) ui.fHotel='';
+    });
+  }; });
   // tipos
   $all('[data-tid]').forEach(function(tr){
     var t=state.tipos.filter(function(x){return x.id===tr.dataset.tid;})[0];
@@ -867,21 +971,26 @@ function renderHabitaciones(v){
     commit(function(){ state.tipos.push({id:uid(), nombre:n, cap:c, compartida:false}); });
   };
   // crear en bloque
-  var prev=function(){
-    var cant=Math.max(1,parseInt($('#cbCant').value,10)||1), d=$('#cbDesde').value.trim();
-    var nums=numerar(d,cant,$('#cbPiso').value.trim());
-    $('#cbPrev').textContent = 'Se crean: '+(nums.length>4? nums.slice(0,3).join(', ')+' … '+nums[nums.length-1] : nums.join(', '));
-  };
-  ['#cbCant','#cbDesde','#cbPiso'].forEach(function(s){ $(s).oninput=prev; }); prev();
-  $('#bCrear').onclick=function(){
-    var cant=Math.max(1,Math.min(200,parseInt($('#cbCant').value,10)||1)), piso=$('#cbPiso').value.trim(), tipoId=$('#cbTipo').value;
-    var nums=numerar($('#cbDesde').value.trim(),cant,piso);
-    var existentes={}; state.habs.forEach(function(h){ existentes[String(h.num).toLowerCase()]=1; });
-    var rep=nums.filter(function(n){return existentes[String(n).toLowerCase()];});
-    var hacer=function(){ commit(function(){ nums.forEach(function(n){ state.habs.push({id:uid(), num:String(n), piso:piso, tipoId:tipoId, notas:'', mixta:false, bloqueada:false}); }); }); toast(nums.length+' habitación'+(nums.length>1?'es':'')+' creada'+(nums.length>1?'s':'')); };
-    if(rep.length) confirmar('Números repetidos','<p>Ya existen: '+rep.map(esc).join(', ')+'. ¿Crear igual?</p>','Crear igual').then(function(ok){ if(ok) hacer(); });
-    else hacer();
-  };
+  if($('#bCrear')){
+    var prev=function(){
+      var cant=Math.max(1,parseInt($('#cbCant').value,10)||1), d=$('#cbDesde').value.trim();
+      var nums=numerar(d,cant,$('#cbPiso').value.trim(),$('#cbHotel').value);
+      $('#cbPrev').textContent = 'Se crean: '+(nums.length>4? nums.slice(0,3).join(', ')+' … '+nums[nums.length-1] : nums.join(', '));
+    };
+    ['#cbCant','#cbDesde','#cbPiso'].forEach(function(s){ $(s).oninput=prev; });
+    $('#cbHotel').onchange=function(){ ui.cbHotel=$('#cbHotel').value; prev(); };
+    prev();
+    $('#bCrear').onclick=function(){
+      var hotelId=$('#cbHotel').value; ui.cbHotel=hotelId;
+      var cant=Math.max(1,Math.min(200,parseInt($('#cbCant').value,10)||1)), piso=$('#cbPiso').value.trim(), tipoId=$('#cbTipo').value;
+      var nums=numerar($('#cbDesde').value.trim(),cant,piso,hotelId);
+      var existentes={}; habsDeHotel(hotelId).forEach(function(h){ existentes[String(h.num).toLowerCase()]=1; });
+      var rep=nums.filter(function(n){return existentes[String(n).toLowerCase()];});
+      var hacer=function(){ commit(function(){ nums.forEach(function(n){ state.habs.push({id:uid(), hotelId:hotelId, num:String(n), piso:piso, tipoId:tipoId, notas:'', mixta:false, bloqueada:false}); }); }); toast((nums.length>1?nums.length+' habitaciones creadas':'1 habitación creada')+' en '+hotelById(hotelId).nombre); };
+      if(rep.length) confirmar('Números repetidos','<p>En '+esc(hotelById(hotelId).nombre)+' ya existen: '+rep.map(esc).join(', ')+'. ¿Crear igual?</p>','Crear igual').then(function(ok){ if(ok) hacer(); });
+      else hacer();
+    };
+  }
   // tabla habitaciones
   $all('[data-hid]').forEach(function(tr){
     var h=habById(tr.dataset.hid);
@@ -893,11 +1002,11 @@ function renderHabitaciones(v){
   });
   $all('[data-delhab]').forEach(function(b){ b.onclick=function(){ borrarHab(b.dataset.delhab); }; });
 }
-function numerar(desde, cant, piso){
+function numerar(desde, cant, piso, hotelId){
   var out=[];
   var m=/^(.*?)(\d+)$/.exec(desde||'');
   if(!desde){
-    var base = /^\d+$/.test(piso) ? parseInt(piso,10)*100+1 : (function(){ var mx=0; state.habs.forEach(function(h){ var n=parseInt(h.num,10); if(n>mx) mx=n; }); return mx+1; })();
+    var base = /^\d+$/.test(piso) ? parseInt(piso,10)*100+1 : (function(){ var mx=0; state.habs.forEach(function(h){ if(hotelId && h.hotelId!==hotelId) return; var n=parseInt(h.num,10); if(n>mx) mx=n; }); return mx+1; })();
     for(var i=0;i<cant;i++) out.push(String(base+i));
   } else if(m){
     var pre=m[1], n=parseInt(m[2],10), w=m[2].length;
@@ -1438,20 +1547,22 @@ function renderEvento(v){
    '<div class="card"><h2>Datos de la reunión</h2>'+
     '<div class="grid2">'+
      '<label class="f" style="grid-column:1/-1">Nombre<input type="text" data-ef="nombre" value="'+esc(e.nombre)+'" placeholder="Reunión Federativa — Marzo"></label>'+
-     '<label class="f">Hotel<input type="text" data-ef="hotel" value="'+esc(e.hotel)+'"></label>'+
-     '<label class="f">Ciudad<input type="text" data-ef="ciudad" value="'+esc(e.ciudad)+'"></label>'+
+     '<label class="f" style="grid-column:1/-1">Ciudad / lugar<input type="text" data-ef="ciudad" value="'+esc(e.ciudad)+'"></label>'+
      '<label class="f">Check-in<input type="date" data-ef="fechaIn" value="'+esc(e.fechaIn)+'"></label>'+
      '<label class="f">Check-out<input type="date" data-ef="fechaOut" value="'+esc(e.fechaOut)+'"></label>'+
-     '<label class="f" style="grid-column:1/-1">Contacto del hotel<input type="text" data-ef="contacto" value="'+esc(e.contacto)+'" placeholder="Nombre, teléfono, mail"></label>'+
      '<label class="f" style="grid-column:1/-1">Notas<textarea data-ef="notas" rows="3">'+esc(e.notas)+'</textarea></label>'+
-    '</div></div>'+
+    '</div>'+
+    '<div style="margin-top:14px;border-top:1px solid var(--line);padding-top:12px"><b>Hoteles de este evento</b>'+
+      (state.hoteles.length?'<ul style="margin:6px 0;padding-left:18px">'+state.hoteles.map(function(ht){ var L=lugaresDe(habsDeHotel(ht.id)); return '<li>🏨 '+esc(ht.nombre)+' <span class="small muted">· '+habsDeHotel(ht.id).length+' hab. · '+L.cap+' lugares'+(ht.contacto?' · '+esc(ht.contacto):'')+'</span></li>'; }).join('')+'</ul>':'<p class="small muted">Todavía no cargaste hoteles.</p>')+
+      '<a class="btn sm" href="#habitaciones">Cargar o cambiar hoteles</a></div>'+
+    '</div>'+
    '<div class="stack">'+
     cardNube()+
     '<div class="card"><h2>Respaldo</h2><p class="small muted" style="margin-top:-4px">Bajá un respaldo antes de cambios grandes, o para pasarle el rooming a otra persona.</p>'+
      '<div class="row"><button class="btn" id="bJson">⬇ Descargar respaldo (.json)</button><label class="btn">⬆ Abrir respaldo<input type="file" id="fJson" accept=".json,application/json" hidden></label></div></div>'+
-    '<div class="card"><h2>Nueva reunión</h2><p class="small muted" style="margin-top:-4px">Las reuniones son cada 3 meses en un lugar distinto. Bajá un respaldo de esta antes de empezar otra.</p>'+
-     '<button class="opt" id="nr1"><span class="ic">🏨</span><div><b>Mismo hotel, gente nueva</b><span>Conserva tipos y habitaciones. Borra la lista de personas.</span></div></button>'+
-     '<button class="opt" id="nr2"><span class="ic">👥</span><div><b>Misma gente, otro hotel</b><span>Conserva la lista de personas (sin habitación). Borra las habitaciones.</span></div></button>'+
+    '<div class="card"><h2>Nuevo evento</h2><p class="small muted" style="margin-top:-4px">Para la próxima federativa, congreso u otro evento. Bajá un respaldo de este antes de empezar otro.</p>'+
+     '<button class="opt" id="nr1"><span class="ic">🏨</span><div><b>Mismos hoteles, gente nueva</b><span>Conserva hoteles, tipos y habitaciones. Borra la lista de personas.</span></div></button>'+
+     '<button class="opt" id="nr2"><span class="ic">👥</span><div><b>Misma gente, otros hoteles</b><span>Conserva la lista de personas (sin habitación). Borra hoteles y habitaciones.</span></div></button>'+
      '<button class="opt" id="nr3"><span class="ic">🧹</span><div><b>Empezar de cero</b><span>Borra todo menos los tipos de habitación.</span></div></button>'+
     '</div>'+
    '</div>'+
@@ -1463,17 +1574,18 @@ function renderEvento(v){
     var f=ev.target.files[0]; if(!f) return;
     var r=new FileReader(); r.onload=function(){
       try{ var d=JSON.parse(r.result); if(!d||!Array.isArray(d.habs)||!Array.isArray(d.pers)) throw 0;
-        confirmar('Abrir respaldo','<p>Se reemplaza lo que hay ahora por <b>'+esc((d.evento&&d.evento.nombre)||f.name)+'</b> ('+d.habs.length+' hab., '+d.pers.length+' personas).</p>','Abrir').then(function(ok){ if(ok){ commit(function(){ state=d; }); toast('Respaldo cargado'); } });
+        confirmar('Abrir respaldo','<p>Se reemplaza lo que hay ahora por <b>'+esc((d.evento&&d.evento.nombre)||f.name)+'</b> ('+d.habs.length+' hab., '+d.pers.length+' personas).</p>','Abrir').then(function(ok){ if(ok){ commit(function(){ state=migrarHoteles(d); state.evento=Object.assign(defaultState().evento, state.evento||{}); }); ui.fHotel=''; toast('Respaldo cargado'); } });
       }catch(x){ toast('Ese archivo no es un respaldo de rooming'); }
     }; r.readAsText(f); ev.target.value='';
   };
   var nueva=function(modo){
-    var txt={1:'Se borra la lista de personas.',2:'Se borran las habitaciones; la gente queda sin habitación.',3:'Se borra todo menos los tipos de habitación.'}[modo];
-    confirmar('Nueva reunión','<p>'+txt+' Podés volver atrás con “Deshacer” mientras no recargues.</p>','Empezar',true).then(function(ok){ if(!ok) return;
+    var txt={1:'Se borra la lista de personas.',2:'Se borran los hoteles y las habitaciones; la gente queda sin habitación.',3:'Se borra todo menos los tipos de habitación.'}[modo];
+    confirmar('Nuevo evento','<p>'+txt+' Podés volver atrás con “Deshacer” mientras no recargues.</p>','Empezar',true).then(function(ok){ if(!ok) return;
       commit(function(){
-        state.evento={nombre:'Reunión Federativa', hotel: modo===1?state.evento.hotel:'', ciudad: modo===1?state.evento.ciudad:'', fechaIn:'', fechaOut:'', contacto: modo===1?state.evento.contacto:'', notas:'', sheetUrl:'', sheetSync:0, mapeo:state.evento.mapeo, opciones:state.evento.opciones, descartados:[]};
+        state.evento={nombre:'Reunión Federativa', hotel:'', ciudad: modo===1?state.evento.ciudad:'', fechaIn:'', fechaOut:'', contacto:'', notas:'', sheetUrl:'', sheetSync:0, mapeo:state.evento.mapeo, opciones:state.evento.opciones, descartados:[]};
         if(modo===1||modo===3) state.pers=[]; else state.pers.forEach(function(p){ p.habId=null; p.llego=false; });
-        if(modo===2||modo===3) state.habs=[];
+        if(modo===2||modo===3){ state.habs=[]; state.hoteles=[]; }
+        ui.fHotel='';
       });
       location.hash = modo===2?'#habitaciones':'#evento';
     });
@@ -1503,50 +1615,82 @@ function guardarArchivo(nombre, data){
   }catch(x){ toast('No se pudo descargar en esta vista'); }
   return Promise.resolve();
 }
-function filasRooming(){
-  var rows=[];
-  habsOrdenadas().forEach(function(h){
+function aCargo(p){ return p.cubre==='Sí'?'Federación':p.cubre==='No'?'Cuartel':''; }
+function filasRooming(hotelId){
+  var rows=[], conHotel=!hotelId && multiHotel();
+  habsOrdenadas().filter(function(h){ return !hotelId || h.hotelId===hotelId; }).forEach(function(h){
     var occ=occOf(h).sort(function(a,b){return natCmp(a.nombre,b.nombre);}), t=tipoOf(h);
-    if(!occ.length) rows.push({'Habitación':h.num,'Piso':h.piso||'','Tipo':t.nombre,'Capacidad':capOf(h),'Estado':EST_TXT[estadoHab(h)],'Huésped':'','DNI':'','Cuartel':'','Región':'','Género':'','Cargo':'','Cubre Federación':'','Notas':h.notas||'','Llegó':''});
+    var base=function(){ var r={}; if(conHotel) r['Hotel']=hotelOf(h).nombre; r['Habitación']=h.num; r['Piso']=h.piso||''; r['Tipo']=t.nombre; r['Capacidad']=capOf(h); return r; };
+    if(hotelId){
+      if(!occ.length){ var r0=base(); Object.assign(r0,{'Huésped':h.bloqueada?'(bloqueada)':'(libre)','DNI':'','Género':'','Cuartel':'','A cargo de':'','Notas':h.notas||''}); rows.push(r0); }
+      occ.forEach(function(p,i){ var r=base(); Object.assign(r,{'Huésped':p.nombre,'DNI':p.dni||'','Género':GEN[p.genero||''],'Cuartel':p.cuartel||'','A cargo de':aCargo(p),'Notas':[i===0?h.notas:'',p.notas].filter(Boolean).join(' · ')}); rows.push(r); });
+      return;
+    }
+    if(!occ.length){ var e0=base(); Object.assign(e0,{'Estado':EST_TXT[estadoHab(h)],'Huésped':'','DNI':'','Cuartel':'','Región':'','Género':'','Cargo':'','Cubre Federación':'','Notas':h.notas||'','Llegó':''}); rows.push(e0); }
     occ.forEach(function(p,i){
-      rows.push({'Habitación':h.num,'Piso':h.piso||'','Tipo':t.nombre,'Capacidad':capOf(h),'Estado':EST_TXT[estadoHab(h)],'Huésped':p.nombre,'DNI':p.dni||'','Cuartel':p.cuartel||'','Región':p.region||'','Género':GEN[p.genero||''],'Cargo':p.cargo||'','Cubre Federación':p.cubre||'','Notas':[i===0?h.notas:'',p.notas].filter(Boolean).join(' · '),'Llegó':p.llego?'Sí':''});
+      var r=base(); Object.assign(r,{'Estado':EST_TXT[estadoHab(h)],'Huésped':p.nombre,'DNI':p.dni||'','Cuartel':p.cuartel||'','Región':p.region||'','Género':GEN[p.genero||''],'Cargo':p.cargo||'','Cubre Federación':p.cubre||'','Notas':[i===0?h.notas:'',p.notas].filter(Boolean).join(' · '),'Llegó':p.llego?'Sí':''}); rows.push(r);
     });
   });
   return rows;
 }
-function exportarExcel(){
+function anchoCols(rows){
+  if(!rows.length) return [];
+  return Object.keys(rows[0]).map(function(k){ var m=k.length; rows.forEach(function(r){ var l=String(r[k]==null?'':r[k]).length; if(l>m) m=l; }); return {wch:Math.min(40, m+2)}; });
+}
+function exportarExcel(hotelId){
   if(typeof XLSX==='undefined'){ toast('No cargó la librería de Excel. Probá recargar.'); return; }
-  var wb=XLSX.utils.book_new(), e=state.evento;
-  var head=[[e.nombre||'Reunión Federativa'],[[e.hotel,e.ciudad].filter(Boolean).join(' · ')],[e.fechaIn?('Check-in '+fmtFecha(e.fechaIn)+(e.fechaOut?' · Check-out '+fmtFecha(e.fechaOut):'')):''],[]];
-  var rows=filasRooming();
+  var wb=XLSX.utils.book_new(), e=state.evento, ht=hotelId?hotelById(hotelId):null;
+  var fechas=e.fechaIn?('Check-in '+fmtFecha(e.fechaIn)+(e.fechaOut?' · Check-out '+fmtFecha(e.fechaOut):'')):'';
+  var rows=filasRooming(hotelId);
+  if(ht){
+    var headH=[[e.nombre||'Reunión Federativa'],[ht.nombre+(ht.direccion?' · '+ht.direccion:'')],[fechas],[]];
+    var wsH=XLSX.utils.aoa_to_sheet(headH);
+    XLSX.utils.sheet_add_json(wsH, rows.length?rows:[{'Habitación':'(sin habitaciones)'}], {origin:'A5'});
+    wsH['!cols']=anchoCols(rows);
+    XLSX.utils.book_append_sheet(wb, wsH, 'Rooming');
+    var hs=habsDeHotel(ht.id);
+    var resH=state.tipos.map(function(t){ var x=hs.filter(function(h){return h.tipoId===t.id;}); var o=0; x.forEach(function(h){o+=occOf(h).length;}); return {'Tipo':t.nombre,'Habitaciones':x.length,'Lugares (personas)':x.length*t.cap,'Ocupados':o,'Libres':Math.max(0,x.length*t.cap-o)}; }).filter(function(r){return r['Habitaciones'];});
+    var wsR=XLSX.utils.json_to_sheet(resH.length?resH:[{'Tipo':''}]); wsR['!cols']=[{wch:24},{wch:13},{wch:18},{wch:10},{wch:8}];
+    XLSX.utils.book_append_sheet(wb, wsR, 'Resumen');
+    guardarArchivo(nombreBase()+' - '+ht.nombre.replace(/[\\/:*?"<>|]+/g,'')+'.xlsx', new Blob([XLSX.write(wb,{bookType:'xlsx',type:'array'})]));
+    return;
+  }
+  var hn=state.hoteles.map(function(h){return h.nombre;}).join(' + ');
+  var head=[[e.nombre||'Reunión Federativa'],[[hn,e.ciudad].filter(Boolean).join(' · ')],[fechas],[]];
   var ws=XLSX.utils.aoa_to_sheet(head);
   XLSX.utils.sheet_add_json(ws, rows, {origin:'A5'});
-  ws['!cols']=[{wch:11},{wch:6},{wch:22},{wch:10},{wch:15},{wch:28},{wch:12},{wch:22},{wch:20},{wch:9},{wch:18},{wch:10},{wch:30},{wch:6}];
+  ws['!cols']=anchoCols(rows);
   XLSX.utils.book_append_sheet(wb, ws, 'Rooming');
   var sin=state.pers.filter(function(p){return !p.habId;}).sort(function(a,b){return natCmp(grupoDe(a),grupoDe(b))||natCmp(a.nombre,b.nombre);}).map(function(p){return {'Nombre':p.nombre,'DNI':p.dni||'','Cuartel':p.cuartel||'','Región':p.region||'','Género':GEN[p.genero||''],'Cargo':p.cargo||'','Cubre Federación':p.cubre||'','Notas':p.notas||''};});
-  var ws2=XLSX.utils.json_to_sheet(sin.length?sin:[{'Nombre':'(todos tienen habitación)'}]); ws2['!cols']=[{wch:28},{wch:12},{wch:22},{wch:20},{wch:9},{wch:18},{wch:10},{wch:30}];
+  var ws2=XLSX.utils.json_to_sheet(sin.length?sin:[{'Nombre':'(todos tienen habitación)'}]); ws2['!cols']=anchoCols(sin);
   XLSX.utils.book_append_sheet(wb, ws2, 'Sin habitación');
-  var pc=state.pers.slice().sort(function(a,b){return natCmp(grupoDe(a),grupoDe(b))||natCmp(a.nombre,b.nombre);}).map(function(p){ var h=habById(p.habId); return {'Cuartel':grupoDe(p),'Nombre':p.nombre,'DNI':p.dni||'','Género':GEN[p.genero||''],'Cargo':p.cargo||'','Cubre Federación':p.cubre||'','Habitación':h?h.num:'—','Piso':h?(h.piso||''):'','Llegó':p.llego?'Sí':''}; });
-  var ws3=XLSX.utils.json_to_sheet(pc.length?pc:[{'Cuartel':''}]); ws3['!cols']=[{wch:22},{wch:28},{wch:12},{wch:9},{wch:18},{wch:10},{wch:11},{wch:6},{wch:6}];
+  var pc=state.pers.slice().sort(function(a,b){return natCmp(grupoDe(a),grupoDe(b))||natCmp(a.nombre,b.nombre);}).map(function(p){ var h=habById(p.habId); var r={'Cuartel':grupoDe(p),'Nombre':p.nombre,'DNI':p.dni||'','Género':GEN[p.genero||''],'Cargo':p.cargo||'','Cubre Federación':p.cubre||''}; if(multiHotel()) r['Hotel']=h?hotelOf(h).nombre:'—'; r['Habitación']=h?h.num:'—'; r['Piso']=h?(h.piso||''):''; r['Llegó']=p.llego?'Sí':''; return r; });
+  var ws3=XLSX.utils.json_to_sheet(pc.length?pc:[{'Cuartel':''}]); ws3['!cols']=anchoCols(pc);
   XLSX.utils.book_append_sheet(wb, ws3, 'Por cuartel');
-  var res=state.tipos.map(function(t){ var hs=state.habs.filter(function(h){return h.tipoId===t.id;}); var occ=0; hs.forEach(function(h){occ+=occOf(h).length;}); return {'Tipo':t.nombre,'Habitaciones':hs.length,'Lugares (personas)':hs.length*t.cap,'Ocupadas':occ,'Libres':Math.max(0,hs.length*t.cap-occ)}; }).filter(function(r){return r['Habitaciones'];});
-  var ws4=XLSX.utils.json_to_sheet(res.length?res:[{'Tipo':''}]); ws4['!cols']=[{wch:24},{wch:13},{wch:18},{wch:10},{wch:8}];
+  var res=[];
+  state.hoteles.forEach(function(htl){
+    state.tipos.forEach(function(t){ var hs=state.habs.filter(function(h){return h.tipoId===t.id && h.hotelId===htl.id;}); if(!hs.length) return; var occ=0; hs.forEach(function(h){occ+=occOf(h).length;}); res.push({'Hotel':htl.nombre,'Tipo':t.nombre,'Habitaciones':hs.length,'Lugares (personas)':hs.length*t.cap,'Ocupados':occ,'Libres':Math.max(0,hs.length*t.cap-occ)}); });
+  });
+  var ws4=XLSX.utils.json_to_sheet(res.length?res:[{'Tipo':''}]); ws4['!cols']=anchoCols(res);
   var cs=state.pers.filter(function(p){return p.cubre==='Sí';}), cn=state.pers.filter(function(p){return p.cubre==='No';});
   var csH=cs.filter(function(p){return p.habId;}).length, cnH=cn.filter(function(p){return p.habId;}).length;
   XLSX.utils.sheet_add_aoa(ws4, [[],['Cubre Federación','Personas','Con habitación'],['Sí',cs.length,csH],['No',cn.length,cnH],['Sin definir',state.pers.length-cs.length-cn.length,'']], {origin:-1});
   XLSX.utils.book_append_sheet(wb, ws4, 'Resumen');
-  var buf=XLSX.write(wb,{bookType:'xlsx',type:'array'});
-  guardarArchivo(nombreBase()+'.xlsx', new Blob([buf]));
+  guardarArchivo(nombreBase()+(multiHotel()?' - todos los hoteles':'')+'.xlsx', new Blob([XLSX.write(wb,{bookType:'xlsx',type:'array'})]));
 }
 function textoWhatsApp(){
   var e=state.evento, l=[];
   l.push('*ROOMING – '+(e.nombre||'Reunión Federativa').toUpperCase()+'*');
-  var sub=[e.hotel,e.ciudad].filter(Boolean).join(' · '); if(sub) l.push(sub);
+  if(e.ciudad) l.push(e.ciudad);
   if(e.fechaIn) l.push('Check-in '+fmtFecha(e.fechaIn)+(e.fechaOut?' · Check-out '+fmtFecha(e.fechaOut):''));
-  habsOrdenadas().forEach(function(h){
-    var occ=occOf(h); if(!occ.length) return;
-    l.push(''); l.push('🛏 *Hab. '+h.num+'* ('+tipoOf(h).nombre+')');
-    occ.sort(function(a,b){return natCmp(a.nombre,b.nombre);}).forEach(function(p){ l.push('• '+p.nombre+(p.cuartel?' – '+p.cuartel:'')); });
+  state.hoteles.forEach(function(ht){
+    var hs=habsOrdenadas().filter(function(h){ return h.hotelId===ht.id && occOf(h).length; });
+    if(!hs.length) return;
+    l.push(''); l.push('🏨 *'+ht.nombre.toUpperCase()+'*'+(ht.direccion?' – '+ht.direccion:''));
+    hs.forEach(function(h){
+      l.push(''); l.push('🛏 *Hab. '+h.num+'* ('+tipoOf(h).nombre+')');
+      occOf(h).sort(function(a,b){return natCmp(a.nombre,b.nombre);}).forEach(function(p){ l.push('• '+p.nombre+(p.cuartel?' – '+p.cuartel:'')); });
+    });
   });
   var sin=state.pers.filter(function(p){return !p.habId;});
   if(sin.length){ l.push(''); l.push('*Sin habitación asignada:*'); sin.forEach(function(p){ l.push('• '+p.nombre+(p.cuartel?' – '+p.cuartel:'')); }); }
@@ -1561,12 +1705,14 @@ function copiarTexto(txt){
 }
 function menuExportar(){
   var md=abrirModal('<h2>Exportar</h2>'+
-    '<button class="opt" id="ex1"><span class="ic">📊</span><div><b>Excel para el hotel (.xlsx)</b><span>Rooming list por habitación, sin habitación, por cuartel y resumen.</span></div></button>'+
+    state.hoteles.map(function(ht){ return '<button class="opt" data-exhotel="'+ht.id+'"><span class="ic">🏨</span><div><b>Excel para mandar a '+esc(ht.nombre)+'</b><span>Solo sus habitaciones y huéspedes (con DNI y a cargo de quién). Sin datos internos.</span></div></button>'; }).join('')+
+    '<button class="opt" id="ex1"><span class="ic">📊</span><div><b>Excel completo (uso interno)</b><span>'+(multiHotel()?'Todos los hoteles, ':'')+'sin habitación, por cuartel y resumen.</span></div></button>'+
     '<button class="opt" id="ex2"><span class="ic">💬</span><div><b>Copiar para WhatsApp</b><span>Lista por habitación lista para pegar en el grupo.</span></div></button>'+
     '<button class="opt" id="ex3"><span class="ic">💾</span><div><b>Respaldo (.json)</b><span>Para guardar esta reunión o abrirla en otra compu.</span></div></button>'+
     '<button class="opt" id="ex4"><span class="ic">📄</span><div><b>Copia completa de la app (.html)</b><span>Un archivo que abrís sin internet, con todos los datos adentro.</span></div></button>'+
     '<div class="foot"><button class="btn" id="exC">Cerrar</button></div>');
   $('#ex1',md).onclick=function(){ cerrarModal(); exportarExcel(); };
+  $all('[data-exhotel]',md).forEach(function(b){ b.onclick=function(){ cerrarModal(); exportarExcel(b.dataset.exhotel); }; });
   $('#ex2',md).onclick=function(){ cerrarModal(); copiarTexto(textoWhatsApp()); };
   $('#ex3',md).onclick=function(){ cerrarModal(); guardarArchivo(nombreBase()+'.json', JSON.stringify(state,null,1)); };
   $('#ex4',md).onclick=function(){ cerrarModal(); guardarArchivo(nombreBase()+'.html', buildDoc()); };
@@ -1601,24 +1747,27 @@ function guardar(){
 /* ---------- ejemplo ---------- */
 function cargarEjemplo(){
   commit(function(){
-    var t=state.tipos; var id=function(i){ return (t[i]||t[0]).id; };
-    state.evento=Object.assign({}, state.evento, {nombre:'Reunión Federativa (ejemplo)', hotel:'Hotel Ejemplo', ciudad:'Chascomús'});
-    var hs=[['101','1',1],['102','1',1],['103','1',1],['104','1',2],['105','1',0],['201','2',3],['202','2',3],['203','2',4],['204','2',1],['205','2',1]];
-    state.habs=hs.map(function(x){ return {id:uid(), num:x[0], piso:x[1], tipoId:id(x[2]), notas:'', mixta:false, bloqueada:false}; });
+    var tid=function(re){ for(var i=0;i<state.tipos.length;i++) if(re.test(state.tipos[i].nombre)) return state.tipos[i].id; return state.tipos[0].id; };
+    state.evento=Object.assign({}, state.evento, {nombre:'Reunión Federativa (ejemplo)', ciudad:'Chascomús'});
+    var hA='h'+uid(), hB='h'+uid();
+    state.hoteles=[{id:hA, nombre:'Hotel Laguna', direccion:'Av. Costanera 100', contacto:'', notas:''},{id:hB, nombre:'Hostería Centro', direccion:'Belgrano 250', contacto:'', notas:''}];
+    var hs=[[hA,'101','1',/twin/i],[hA,'102','1',/twin/i],[hA,'103','1',/^simple/i],[hA,'104','1',/doble matrimonial/i],[hA,'201','2',/triple/i],[hA,'202','2',/cu[aá]druple/i],
+            [hB,'1','PB',/twin/i],[hB,'2','PB',/twin/i],[hB,'3','PB',/single matrimonial/i],[hB,'4','PB',/triple/i]];
+    state.habs=hs.map(function(x){ return {id:uid(), hotelId:x[0], num:x[1], piso:x[2], tipoId:tid(x[3]), notas:'', mixta:false, bloqueada:false}; });
     state.habs[9].bloqueada=true; state.habs[9].notas='En refacción';
-    var ps=[['Carlos Méndez','Marcos Paz','H','Presidente'],['Jorge Ríos','Marcos Paz','H','Jefe de Cuerpo'],['Lucía Torres','Marcos Paz','M','Secretaria'],
-      ['Ramón Ibarra','General Rodríguez','H','Presidente'],['Diego Sosa','General Rodríguez','H','Delegado'],['Ana Quiroga','Luján','M','Presidenta'],
-      ['Silvia Paz','Luján','M','Tesorera'],['Martín Ledesma','Merlo','H','Jefe de Cuerpo'],['Pablo Acosta','Merlo','H','Delegado'],['Rosa Villalba','Cañuelas','M','Delegada'],
-      ['Hugo Benítez','Navarro','H','Presidente'],['Graciela Funes','Navarro','M','Secretaria'],['Esteban Ruiz','Las Heras','H','Delegado'],['Mariela Ojeda','Las Heras','M','Delegada']];
-    state.pers=ps.map(function(x){ return {id:uid(), nombre:x[0], cuartel:x[1], genero:x[2], cargo:x[3], tel:'', notas:'', habId:null, llego:false}; });
-    state.pers[0].habId=state.habs[5].id; state.pers[1].habId=state.habs[5].id;
-    state.pers[5].habId=state.habs[0].id;
+    var ps=[['Carlos Méndez','MARCOS PAZ','H','Presidente'],['Jorge Ríos','MARCOS PAZ','H','Jefe de Cuerpo'],['Lucía Torres','MARCOS PAZ','M','Secretaria'],
+      ['Ramón Ibarra','GENERAL RODRIGUEZ','H','Presidente'],['Diego Sosa','GENERAL RODRIGUEZ','H','Delegado'],['Ana Quiroga','LUJAN','M','Presidenta'],
+      ['Silvia Paz','LUJAN','M','Tesorera'],['Martín Ledesma','MERLO','H','Jefe de Cuerpo'],['Pablo Acosta','MERLO','H','Delegado'],['Rosa Villalba','CAÑUELAS','M','Delegada'],
+      ['Hugo Benítez','SALADILLO','H','Presidente'],['Graciela Funes','SALADILLO','M','Secretaria'],['Esteban Ruiz','PILAR','H','Delegado'],['Mariela Ojeda','PILAR','M','Delegada']];
+    state.pers=ps.map(function(x){ return {id:uid(), nombre:x[0], cuartel:x[1], region:'', genero:x[2], cargo:x[3], cubre:'Sí', dni:'', notas:'', habId:null, llego:false}; });
+    state.pers[0].habId=state.habs[4].id; state.pers[1].habId=state.habs[4].id;
+    state.pers[5].habId=state.habs[6].id;
   });
-  toast('Datos de ejemplo cargados. Probá “Auto-asignar”.', 3500);
+  toast('Datos de ejemplo cargados (2 hoteles). Probá “Auto-asignar”.', 3500);
 }
 
 /* ---------- guardar en Google (para usar en varios dispositivos) ---------- */
-var CODIGO_GS = "// ===== Rooming · Reuniones Federativas — guardado en Google =====\n// Cambiá 1234 por una clave tuya (solo números o letras, sin espacios).\n// Después la vas a escribir en la app.\nvar CLAVE = '1234';\n\n// ----- No hace falta tocar nada de acá para abajo -----\nfunction doGet(e) {\n  if (!claveOk_(e && e.parameter ? e.parameter.clave : '')) return json_({ ok: false, error: 'clave' });\n  var datos = leer_();\n  return json_({ ok: true, updatedAt: datos ? (datos.updatedAt || 0) : 0, state: datos });\n}\n\nfunction doPost(e) {\n  var body;\n  try { body = JSON.parse(e.postData.contents); } catch (err) { return json_({ ok: false, error: 'formato' }); }\n  if (!claveOk_(body.clave)) return json_({ ok: false, error: 'clave' });\n  if (!body.state || typeof body.state !== 'object') return json_({ ok: false, error: 'formato' });\n  var lock = LockService.getScriptLock();\n  lock.waitLock(20000);\n  try {\n    var actual = leer_();\n    var fechaActual = actual ? (actual.updatedAt || 0) : 0;\n    if (!body.forzar && actual && fechaActual !== (body.base || 0)) {\n      return json_({ ok: false, conflicto: true, updatedAt: fechaActual });\n    }\n    guardar_(body.state);\n    try { tablaLegible_(body.state); } catch (err) {}\n    return json_({ ok: true, updatedAt: body.state.updatedAt || 0 });\n  } finally {\n    lock.releaseLock();\n  }\n}\n\nfunction claveOk_(c) { return String(c || '') === String(CLAVE); }\n\nfunction json_(obj) {\n  return ContentService.createTextOutput(JSON.stringify(obj)).setMimeType(ContentService.MimeType.JSON);\n}\n\nfunction hoja_(nombre) {\n  var ss = SpreadsheetApp.getActiveSpreadsheet();\n  return ss.getSheetByName(nombre) || ss.insertSheet(nombre);\n}\n\n// Los datos se guardan en la hoja \"_datos\", en pedazos (cada celda tiene un límite).\nfunction leer_() {\n  var h = hoja_('_datos');\n  var n = h.getLastRow();\n  if (!n) return null;\n  var txt = h.getRange(1, 1, n, 1).getValues().map(function (r) { return String(r[0]).slice(1); }).join('');\n  if (!txt) return null;\n  try { return JSON.parse(txt); } catch (err) { return null; }\n}\n\nfunction guardar_(state) {\n  var h = hoja_('_datos');\n  var txt = JSON.stringify(state);\n  var partes = [];\n  for (var i = 0; i < txt.length; i += 40000) partes.push(['x' + txt.substr(i, 40000)]);\n  h.clear();\n  if (partes.length) h.getRange(1, 1, partes.length, 1).setValues(partes);\n}\n\n// Hoja \"Rooming\": una tabla para leer o imprimir. Se rehace en cada guardado.\nfunction tablaLegible_(s) {\n  var tipos = {}; (s.tipos || []).forEach(function (t) { tipos[t.id] = t; });\n  var habs = (s.habs || []).slice().sort(function (a, b) {\n    return String(a.piso || '').localeCompare(String(b.piso || ''), 'es', { numeric: true }) ||\n           String(a.num).localeCompare(String(b.num), 'es', { numeric: true });\n  });\n  var pers = s.pers || [];\n  var gen = { H: 'Hombre', M: 'Mujer' };\n  var filas = [['Habitación', 'Piso', 'Tipo', 'Huésped', 'DNI', 'Cuartel', 'Región', 'Género', 'Cargo', 'Cubre Federación', 'Llegó']];\n  habs.forEach(function (h) {\n    var t = tipos[h.tipoId] || { nombre: '' };\n    var occ = pers.filter(function (p) { return p.habId === h.id; });\n    if (!occ.length) filas.push([h.num, h.piso || '', t.nombre, h.bloqueada ? '(bloqueada)' : '(libre)', '', '', '', '', '', '', '']);\n    occ.forEach(function (p) {\n      filas.push([h.num, h.piso || '', t.nombre, p.nombre, p.dni || '', p.cuartel || '', p.region || '', gen[p.genero] || '', p.cargo || '', p.cubre || '', p.llego ? 'Sí' : '']);\n    });\n  });\n  pers.filter(function (p) { return !p.habId; }).forEach(function (p) {\n    filas.push(['SIN HABITACIÓN', '', '', p.nombre, p.dni || '', p.cuartel || '', p.region || '', gen[p.genero] || '', p.cargo || '', p.cubre || '', '']);\n  });\n  var r = hoja_('Rooming');\n  r.clear();\n  r.getRange(1, 1, filas.length, filas[0].length).setNumberFormat('@').setValues(filas);\n  r.getRange(1, 1, 1, filas[0].length).setFontWeight('bold').setBackground('#b3261e').setFontColor('#ffffff');\n  r.setFrozenRows(1);\n}\n";
+var CODIGO_GS = "// ===== Rooming · Reuniones Federativas — guardado en Google =====\n// Cambiá 1234 por una clave tuya (solo números o letras, sin espacios).\n// Después la vas a escribir en la app.\nvar CLAVE = '1234';\n\n// ----- No hace falta tocar nada de acá para abajo -----\nfunction doGet(e) {\n  if (!claveOk_(e && e.parameter ? e.parameter.clave : '')) return json_({ ok: false, error: 'clave' });\n  var datos = leer_();\n  return json_({ ok: true, updatedAt: datos ? (datos.updatedAt || 0) : 0, state: datos });\n}\n\nfunction doPost(e) {\n  var body;\n  try { body = JSON.parse(e.postData.contents); } catch (err) { return json_({ ok: false, error: 'formato' }); }\n  if (!claveOk_(body.clave)) return json_({ ok: false, error: 'clave' });\n  if (!body.state || typeof body.state !== 'object') return json_({ ok: false, error: 'formato' });\n  var lock = LockService.getScriptLock();\n  lock.waitLock(20000);\n  try {\n    var actual = leer_();\n    var fechaActual = actual ? (actual.updatedAt || 0) : 0;\n    if (!body.forzar && actual && fechaActual !== (body.base || 0)) {\n      return json_({ ok: false, conflicto: true, updatedAt: fechaActual });\n    }\n    guardar_(body.state);\n    try { tablaLegible_(body.state); } catch (err) {}\n    return json_({ ok: true, updatedAt: body.state.updatedAt || 0 });\n  } finally {\n    lock.releaseLock();\n  }\n}\n\nfunction claveOk_(c) { return String(c || '') === String(CLAVE); }\n\nfunction json_(obj) {\n  return ContentService.createTextOutput(JSON.stringify(obj)).setMimeType(ContentService.MimeType.JSON);\n}\n\nfunction hoja_(nombre) {\n  var ss = SpreadsheetApp.getActiveSpreadsheet();\n  return ss.getSheetByName(nombre) || ss.insertSheet(nombre);\n}\n\n// Los datos se guardan en la hoja \"_datos\", en pedazos (cada celda tiene un límite).\nfunction leer_() {\n  var h = hoja_('_datos');\n  var n = h.getLastRow();\n  if (!n) return null;\n  var txt = h.getRange(1, 1, n, 1).getValues().map(function (r) { return String(r[0]).slice(1); }).join('');\n  if (!txt) return null;\n  try { return JSON.parse(txt); } catch (err) { return null; }\n}\n\nfunction guardar_(state) {\n  var h = hoja_('_datos');\n  var txt = JSON.stringify(state);\n  var partes = [];\n  for (var i = 0; i < txt.length; i += 40000) partes.push(['x' + txt.substr(i, 40000)]);\n  h.clear();\n  if (partes.length) h.getRange(1, 1, partes.length, 1).setValues(partes);\n}\n\n// Hoja \"Rooming\": una tabla para leer o imprimir. Se rehace en cada guardado.\nfunction tablaLegible_(s) {\n  var tipos = {}; (s.tipos || []).forEach(function (t) { tipos[t.id] = t; });\n  var hoteles = {}, orden = {}; (s.hoteles || []).forEach(function (h, i) { hoteles[h.id] = h.nombre; orden[h.id] = i; });\n  var habs = (s.habs || []).slice().sort(function (a, b) {\n    return ((orden[a.hotelId] || 0) - (orden[b.hotelId] || 0)) ||\n           String(a.piso || '').localeCompare(String(b.piso || ''), 'es', { numeric: true }) ||\n           String(a.num).localeCompare(String(b.num), 'es', { numeric: true });\n  });\n  var pers = s.pers || [];\n  var gen = { H: 'Hombre', M: 'Mujer' };\n  var filas = [['Hotel', 'Habitación', 'Piso', 'Tipo', 'Huésped', 'DNI', 'Cuartel', 'Región', 'Género', 'Cargo', 'Cubre Federación', 'Llegó']];\n  habs.forEach(function (h) {\n    var t = tipos[h.tipoId] || { nombre: '' };\n    var occ = pers.filter(function (p) { return p.habId === h.id; });\n    var hn = hoteles[h.hotelId] || '';\n    if (!occ.length) filas.push([hn, h.num, h.piso || '', t.nombre, h.bloqueada ? '(bloqueada)' : '(libre)', '', '', '', '', '', '', '']);\n    occ.forEach(function (p) {\n      filas.push([hn, h.num, h.piso || '', t.nombre, p.nombre, p.dni || '', p.cuartel || '', p.region || '', gen[p.genero] || '', p.cargo || '', p.cubre || '', p.llego ? 'Sí' : '']);\n    });\n  });\n  pers.filter(function (p) { return !p.habId; }).forEach(function (p) {\n    filas.push(['', 'SIN HABITACIÓN', '', '', p.nombre, p.dni || '', p.cuartel || '', p.region || '', gen[p.genero] || '', p.cargo || '', p.cubre || '', '']);\n  });\n  var r = hoja_('Rooming');\n  r.clear();\n  r.getRange(1, 1, filas.length, filas[0].length).setNumberFormat('@').setValues(filas);\n  r.getRange(1, 1, 1, filas[0].length).setFontWeight('bold').setBackground('#b3261e').setFontColor('#ffffff');\n  r.setFrozenRows(1);\n}\n";
 var NUBE_KEY='rooming-nube';
 var nube=null, nubeEst={estado:'off', msg:''}, nubeTimer=null, nubeOcupada=false;
 try{ nube=JSON.parse(localStorage.getItem(NUBE_KEY)); }catch(e){}
@@ -1680,6 +1829,7 @@ function nubeAdoptar(remoto, rAt, avisar){
   state.evento=Object.assign(defaultState().evento, state.evento||{});
   ['habs','pers','tipos'].forEach(function(k){ if(!Array.isArray(state[k])) state[k]=[]; });
   if(!Array.isArray(state.evento.descartados)) state.evento.descartados=[];
+  migrarHoteles(state);
   nube.base=rAt; nube.pend=false; nubeGuardarCfg(); guardarLocalSinTocar();
   undoStack=[]; dirty=false; ui.sel=null;
   nubeSetEst('ok'); render();
