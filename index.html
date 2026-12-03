@@ -115,6 +115,9 @@ tr.duptr td{background:#fff1f1}
 .legend i{display:inline-block;width:11px;height:11px;border-radius:3px;margin-right:5px;vertical-align:-1px}
 .floor{margin-bottom:18px}
 .hotelblock{margin-bottom:22px}
+.evlist{display:flex;flex-direction:column;gap:6px;margin-top:8px}
+.evrow{display:flex;align-items:center;gap:8px;border:1px solid var(--line);border-radius:10px;padding:8px 10px;background:#fff}
+.evrow.evact{border-color:var(--libre);background:var(--libre-bg)}
 .hotelhead{display:flex;align-items:center;gap:10px;flex-wrap:wrap;border-bottom:2px solid var(--line);padding-bottom:6px;margin-bottom:10px}
 .hotelhead h3{font-size:22px;margin:0}
 .floor h4{font-size:17px;margin:0 0 8px;color:var(--muted);text-transform:uppercase;letter-spacing:.6px}
@@ -248,6 +251,97 @@ function defaultState(){
     ],
     hoteles:[], habs:[], pers:[] };
 }
+/* ---------- varios eventos ----------
+   El evento abierto vive arriba de todo en "state" (evento, hoteles, habs, pers, noDup).
+   Los demás eventos quedan guardados en state.otros, cada uno con esos mismos datos. */
+var CAMPOS_EVENTO=['evento','hoteles','habs','pers','noDup'];
+function migrarEventos(st){
+  if(!st.eventoId) st.eventoId='e'+uid();
+  if(!Array.isArray(st.otros)) st.otros=[];
+  st.otros.forEach(function(o){
+    o.evento=Object.assign(defaultState().evento, o.evento||{});
+    if(!Array.isArray(o.pers)) o.pers=[];
+    if(!Array.isArray(o.noDup)) o.noDup=[];
+    migrarHoteles(o);
+  });
+  return st;
+}
+function empaquetarActual(){ var o={id:state.eventoId}; CAMPOS_EVENTO.forEach(function(k){ o[k]=state[k]; }); return o; }
+function listaEventos(){
+  return [empaquetarActual()].concat(state.otros).sort(function(a,b){
+    return String(b.evento.fechaIn||'').localeCompare(String(a.evento.fechaIn||'')) || natCmp(a.evento.nombre||'', b.evento.nombre||'');
+  });
+}
+function resetVistaEvento(){ ui.fHotel=''; ui.fPiso=''; ui.sel=null; ui.q=''; ui.qPool=''; ui.qPers=''; ui.fCuartel=''; ui.pend=null; ui.shMsg=''; }
+function abrirEvento(id){
+  if(id===state.eventoId) return;
+  var o=state.otros.filter(function(x){return x.id===id;})[0]; if(!o) return;
+  commit(function(){
+    var act=empaquetarActual();
+    state.otros=state.otros.filter(function(x){return x.id!==id;});
+    state.otros.push(act);
+    state.evento=o.evento; state.hoteles=o.hoteles||[]; state.habs=o.habs||[]; state.pers=o.pers||[]; state.noDup=o.noDup||[];
+    state.eventoId=o.id;
+  });
+  resetVistaEvento(); lastDupCount=-1;
+  location.hash='#rooming'; render();
+  toast('Abierto: '+(state.evento.nombre||'evento'), 3000);
+  if(typeof chequearNuevos==='function') setTimeout(chequearNuevos, 800);
+}
+function crearEvento(nombre, copiarHoteles){
+  commit(function(){
+    var act=empaquetarActual();
+    var hot=[], habs=[];
+    if(copiarHoteles){
+      var mapa={};
+      state.hoteles.forEach(function(h){ var nid='h'+uid(); mapa[h.id]=nid; hot.push(Object.assign({}, h, {id:nid})); });
+      state.habs.forEach(function(h){ habs.push(Object.assign({}, h, {id:uid(), hotelId:mapa[h.hotelId]||''})); });
+    }
+    state.otros.push(act);
+    state.eventoId='e'+uid();
+    state.evento=Object.assign(defaultState().evento, {nombre:nombre, ciudad:copiarHoteles?act.evento.ciudad:'', mapeo:act.evento.mapeo, opciones:act.evento.opciones});
+    state.hoteles=hot; state.habs=habs; state.pers=[]; state.noDup=[];
+  });
+  resetVistaEvento(); lastDupCount=-1;
+  location.hash = copiarHoteles ? '#evento' : '#habitaciones'; render();
+  toast('Evento creado: '+nombre, 3500);
+}
+function borrarEvento(id){
+  var o=state.otros.filter(function(x){return x.id===id;})[0]; if(!o) return;
+  confirmar('Borrar evento','<p>¿Borrar <b>'+esc(o.evento.nombre||'(sin nombre)')+'</b> con sus '+(o.hoteles||[]).length+' hotel(es), '+(o.habs||[]).length+' habitaciones y '+(o.pers||[]).length+' personas?</p><p class="small muted">Si dudás, antes bajá un respaldo en “Evento y respaldo”.</p>','Borrar',true).then(function(ok){
+    if(ok){ commit(function(){ state.otros=state.otros.filter(function(x){return x.id!==id;}); }); toast('Evento borrado'); }
+  });
+}
+function filaEvento(o, actual){
+  var e=o.evento, n=(o.pers||[]).length, nh=(o.hoteles||[]).length, asign=(o.pers||[]).filter(function(p){return p.habId;}).length;
+  var fechas=e.fechaIn?fmtFecha(e.fechaIn)+(e.fechaOut?' al '+fmtFecha(e.fechaOut):''):'sin fechas';
+  return '<div class="evrow'+(actual?' evact':'')+'"><div style="flex:1;min-width:0"><b>'+esc(e.nombre||'(sin nombre)')+'</b>'+(actual?' <span class="pill libre">Abierto ahora</span>':'')+
+    '<div class="small muted">'+esc(fechas)+' · '+nh+' hotel'+(nh!==1?'es':'')+' · '+n+' persona'+(n!==1?'s':'')+(n?' ('+asign+' con habitación)':'')+'</div></div>'+
+    (actual?'':'<button class="btn sm primary" data-abrirev="'+o.id+'">Abrir</button><button class="ib" data-borrarev="'+o.id+'" title="Borrar evento">🗑</button>')+'</div>';
+}
+function menuEventos(){
+  var lista=listaEventos();
+  var act=state.evento.nombre||'el evento abierto';
+  var md=abrirModal('<h2>📅 Eventos</h2>'+
+    '<p class="small muted" style="margin-top:-6px">Cada evento tiene su propia gente, hoteles y habitaciones. Al cambiar de evento no se pierde nada.</p>'+
+    '<div class="evlist">'+lista.map(function(o){ return filaEvento(o, o.id===state.eventoId); }).join('')+'</div>'+
+    '<div style="margin-top:16px;border-top:1px solid var(--line);padding-top:12px"><b>Crear evento nuevo</b>'+
+      '<input type="text" id="evNom" placeholder="Ej: Reunión Federativa Marzo 2027, Congreso Provincial…" style="width:100%;margin-top:8px">'+
+      '<label class="chk" style="margin-top:8px"><input type="checkbox" id="evCopia"> Usar los mismos hoteles y habitaciones de “'+esc(act)+'” (sin la gente)</label>'+
+      '<div class="row" style="margin-top:10px"><button class="btn primary" id="evCrear">+ Crear y abrir</button></div>'+
+    '</div>'+
+    '<div class="foot"><button class="btn" id="evCer">Cerrar</button></div>');
+  $('#evCer',md).onclick=cerrarModal;
+  $all('[data-abrirev]',md).forEach(function(b){ b.onclick=function(){ cerrarModal(); abrirEvento(b.dataset.abrirev); }; });
+  $all('[data-borrarev]',md).forEach(function(b){ b.onclick=function(){ cerrarModal(); borrarEvento(b.dataset.borrarev); }; });
+  var crear=function(){
+    var n=$('#evNom',md).value.trim(); if(!n){ $('#evNom',md).focus(); toast('Escribí el nombre del evento'); return; }
+    var cp=$('#evCopia',md).checked; cerrarModal(); crearEvento(n, cp);
+  };
+  $('#evCrear',md).onclick=crear;
+  $('#evNom',md).addEventListener('keydown', function(e){ if(e.key==='Enter') crear(); });
+}
+
 /* Pasa datos viejos (un solo hotel en "evento") al formato con varios hoteles */
 function migrarHoteles(st){
   if(!Array.isArray(st.hoteles)) st.hoteles=[];
@@ -271,6 +365,7 @@ try {
 ['habs','pers','tipos'].forEach(function(k){ if(!Array.isArray(state[k])) state[k]=[]; });
 state.evento = Object.assign(defaultState().evento, state.evento||{});
 migrarHoteles(state);
+migrarEventos(state);
 if(!Array.isArray(state.evento.descartados)) state.evento.descartados=[];
 state.migr = state.migr || {};
 if(!state.migr.singleMat){
@@ -538,7 +633,7 @@ document.addEventListener('keydown', function(e){
 });
 
 /* ---------- shell ---------- */
-var TABS=[['rooming','Rooming'],['habitaciones','Hoteles y habitaciones'],['personas','Personas'],['evento','Reunión y respaldo']];
+var TABS=[['rooming','Rooming'],['habitaciones','Hoteles y habitaciones'],['personas','Personas'],['evento','Evento y respaldo']];
 function renderShell(){
   $('#app').innerHTML =
     '<header class="top">'+
@@ -546,6 +641,7 @@ function renderShell(){
       '<div class="ev" id="evhead"></div>'+
       '<div class="actions">'+
         '<span class="savestate" id="savestate"></span>'+
+        '<button class="btn dark" id="bEventos" title="Cambiar de evento o crear uno nuevo">📅 Eventos</button>'+
         '<button class="btn dark" id="bUndo" title="Deshacer (Ctrl+Z)">↶ Deshacer</button>'+
         '<button class="btn dark" id="bExport">⬇ Exportar</button>'+
         '<button class="btn primary" id="bSave">Guardar</button>'+
@@ -554,6 +650,7 @@ function renderShell(){
     '<nav class="tabs" id="tabs"></nav>'+
     '<main id="view"></main><div id="toast"></div>';
   $('#bUndo').onclick=deshacer;
+  $('#bEventos').onclick=menuEventos;
   $('#bExport').onclick=menuExportar;
   $('#bSave').onclick=guardar;
 }
@@ -562,7 +659,9 @@ function renderHeader(){
   var hn=state.hoteles.map(function(h){return h.nombre;}).filter(Boolean);
   var sub=[hn.length>2? hn.length+' hoteles' : hn.join(' + '), e.ciudad].filter(Boolean).join(' · ');
   if(e.fechaIn) sub += (sub?' · ':'')+fmtFecha(e.fechaIn)+(e.fechaOut?' al '+fmtFecha(e.fechaOut):'')+(noches()?' ('+noches()+' noche'+(noches()>1?'s':'')+')':'');
-  $('#evhead').innerHTML='<h1>'+esc(e.nombre||'Reunión Federativa')+'</h1><div class="sub">'+(esc(sub)||'Cargá los hoteles en “Hoteles y habitaciones” y las fechas en “Reunión y respaldo”')+'</div>';
+  var nEv=1+state.otros.length;
+  $('#bEventos').textContent='📅 Eventos'+(nEv>1?' ('+nEv+')':'');
+  $('#evhead').innerHTML='<h1>'+esc(e.nombre||'Evento sin nombre')+'</h1><div class="sub">'+(esc(sub)||'Cargá los hoteles en “Hoteles y habitaciones” y las fechas en “Evento y respaldo”')+'</div>';
   $('#tabs').innerHTML=TABS.map(function(t){ return '<a href="#'+t[0]+'" class="'+(ui.tab===t[0]?'on':'')+'">'+t[1]+'</a>'; }).join('');
   var ss=$('#savestate'), bs=$('#bSave');
   if(!capsReady){ ss.textContent=''; }
@@ -1544,9 +1643,9 @@ function renderEvento(v){
   var e=state.evento;
   v.innerHTML=
   '<div class="cols">'+
-   '<div class="card"><h2>Datos de la reunión</h2>'+
+   '<div class="card"><h2>Datos del evento</h2>'+
     '<div class="grid2">'+
-     '<label class="f" style="grid-column:1/-1">Nombre<input type="text" data-ef="nombre" value="'+esc(e.nombre)+'" placeholder="Reunión Federativa — Marzo"></label>'+
+     '<label class="f" style="grid-column:1/-1">Nombre del evento<input type="text" data-ef="nombre" value="'+esc(e.nombre)+'" placeholder="Reunión Federativa — Marzo, Congreso Provincial…"></label>'+
      '<label class="f" style="grid-column:1/-1">Ciudad / lugar<input type="text" data-ef="ciudad" value="'+esc(e.ciudad)+'"></label>'+
      '<label class="f">Check-in<input type="date" data-ef="fechaIn" value="'+esc(e.fechaIn)+'"></label>'+
      '<label class="f">Check-out<input type="date" data-ef="fechaOut" value="'+esc(e.fechaOut)+'"></label>'+
@@ -1557,14 +1656,14 @@ function renderEvento(v){
       '<a class="btn sm" href="#habitaciones">Cargar o cambiar hoteles</a></div>'+
     '</div>'+
    '<div class="stack">'+
+    '<div class="card"><h2>📅 Eventos</h2><p class="small muted" style="margin-top:-4px">Cada federativa, congreso u otro evento se guarda aparte, con su gente, hoteles y habitaciones. Podés pasar de uno a otro cuando quieras.</p>'+
+     '<div class="evlist">'+listaEventos().map(function(o){ return filaEvento(o, o.id===state.eventoId); }).join('')+'</div>'+
+     '<div class="row" style="margin-top:10px"><button class="btn primary" id="bNuevoEv">+ Crear evento nuevo</button></div>'+
+    '</div>'+
     cardNube()+
     '<div class="card"><h2>Respaldo</h2><p class="small muted" style="margin-top:-4px">Bajá un respaldo antes de cambios grandes, o para pasarle el rooming a otra persona.</p>'+
      '<div class="row"><button class="btn" id="bJson">⬇ Descargar respaldo (.json)</button><label class="btn">⬆ Abrir respaldo<input type="file" id="fJson" accept=".json,application/json" hidden></label></div></div>'+
-    '<div class="card"><h2>Nuevo evento</h2><p class="small muted" style="margin-top:-4px">Para la próxima federativa, congreso u otro evento. Bajá un respaldo de este antes de empezar otro.</p>'+
-     '<button class="opt" id="nr1"><span class="ic">🏨</span><div><b>Mismos hoteles, gente nueva</b><span>Conserva hoteles, tipos y habitaciones. Borra la lista de personas.</span></div></button>'+
-     '<button class="opt" id="nr2"><span class="ic">👥</span><div><b>Misma gente, otros hoteles</b><span>Conserva la lista de personas (sin habitación). Borra hoteles y habitaciones.</span></div></button>'+
-     '<button class="opt" id="nr3"><span class="ic">🧹</span><div><b>Empezar de cero</b><span>Borra todo menos los tipos de habitación.</span></div></button>'+
-    '</div>'+
+
    '</div>'+
   '</div>';
   bindNube();
@@ -1574,23 +1673,13 @@ function renderEvento(v){
     var f=ev.target.files[0]; if(!f) return;
     var r=new FileReader(); r.onload=function(){
       try{ var d=JSON.parse(r.result); if(!d||!Array.isArray(d.habs)||!Array.isArray(d.pers)) throw 0;
-        confirmar('Abrir respaldo','<p>Se reemplaza lo que hay ahora por <b>'+esc((d.evento&&d.evento.nombre)||f.name)+'</b> ('+d.habs.length+' hab., '+d.pers.length+' personas).</p>','Abrir').then(function(ok){ if(ok){ commit(function(){ state=migrarHoteles(d); state.evento=Object.assign(defaultState().evento, state.evento||{}); }); ui.fHotel=''; toast('Respaldo cargado'); } });
+        confirmar('Abrir respaldo','<p>Se reemplaza lo que hay ahora por <b>'+esc((d.evento&&d.evento.nombre)||f.name)+'</b> ('+d.habs.length+' hab., '+d.pers.length+' personas).</p>','Abrir').then(function(ok){ if(ok){ commit(function(){ state=migrarEventos(migrarHoteles(d)); state.evento=Object.assign(defaultState().evento, state.evento||{}); }); resetVistaEvento(); ui.fHotel=''; toast('Respaldo cargado'); } });
       }catch(x){ toast('Ese archivo no es un respaldo de rooming'); }
     }; r.readAsText(f); ev.target.value='';
   };
-  var nueva=function(modo){
-    var txt={1:'Se borra la lista de personas.',2:'Se borran los hoteles y las habitaciones; la gente queda sin habitación.',3:'Se borra todo menos los tipos de habitación.'}[modo];
-    confirmar('Nuevo evento','<p>'+txt+' Podés volver atrás con “Deshacer” mientras no recargues.</p>','Empezar',true).then(function(ok){ if(!ok) return;
-      commit(function(){
-        state.evento={nombre:'Reunión Federativa', hotel:'', ciudad: modo===1?state.evento.ciudad:'', fechaIn:'', fechaOut:'', contacto:'', notas:'', sheetUrl:'', sheetSync:0, mapeo:state.evento.mapeo, opciones:state.evento.opciones, descartados:[]};
-        if(modo===1||modo===3) state.pers=[]; else state.pers.forEach(function(p){ p.habId=null; p.llego=false; });
-        if(modo===2||modo===3){ state.habs=[]; state.hoteles=[]; }
-        ui.fHotel='';
-      });
-      location.hash = modo===2?'#habitaciones':'#evento';
-    });
-  };
-  $('#nr1').onclick=function(){nueva(1);}; $('#nr2').onclick=function(){nueva(2);}; $('#nr3').onclick=function(){nueva(3);};
+  $('#bNuevoEv').onclick=function(){ menuEventos(); setTimeout(function(){ var n=$('#evNom'); if(n) n.focus(); },60); };
+  $all('[data-abrirev]').forEach(function(b){ b.onclick=function(){ abrirEvento(b.dataset.abrirev); }; });
+  $all('[data-borrarev]').forEach(function(b){ b.onclick=function(){ borrarEvento(b.dataset.borrarev); }; });
 }
 
 /* ---------- exportar ---------- */
@@ -1829,7 +1918,7 @@ function nubeAdoptar(remoto, rAt, avisar){
   state.evento=Object.assign(defaultState().evento, state.evento||{});
   ['habs','pers','tipos'].forEach(function(k){ if(!Array.isArray(state[k])) state[k]=[]; });
   if(!Array.isArray(state.evento.descartados)) state.evento.descartados=[];
-  migrarHoteles(state);
+  migrarHoteles(state); migrarEventos(state);
   nube.base=rAt; nube.pend=false; nubeGuardarCfg(); guardarLocalSinTocar();
   undoStack=[]; dirty=false; ui.sel=null;
   nubeSetEst('ok'); render();
@@ -1872,7 +1961,7 @@ function nubeChoque(remoto, rAt){
     '<div style="display:flex;flex-direction:column;gap:8px;margin-top:14px">'+
       '<button class="btn primary" id="nRem">Usar lo guardado en Google</button>'+
       '<button class="btn" id="nLoc">Usar lo de este dispositivo (reemplaza lo de Google)</button>'+
-    '</div><p class="small muted" style="margin-top:10px">Lo que no elijas se pierde. Si dudás, antes bajá un respaldo desde “Reunión y respaldo”.</p>');
+    '</div><p class="small muted" style="margin-top:10px">Lo que no elijas se pierde. Si dudás, antes bajá un respaldo desde “Evento y respaldo”.</p>');
   $('#nRem',md).onclick=function(){ cerrarModal(); nubeAdoptar(remoto, rAt, true); };
   $('#nLoc',md).onclick=function(){ cerrarModal(); nube.pend=true; nubeGuardarCfg(); nubeSubir(true); };
 }
