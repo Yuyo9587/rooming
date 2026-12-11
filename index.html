@@ -1130,7 +1130,12 @@ function renderPersonas(v){
     if(ui.fHotP && !(hb && hb.hotelId===ui.fHotP)) return false;
     if(ui.qPers && (p.nombre+' '+grupoDe(p)+' '+(p.cargo||'')).toLowerCase().indexOf(ui.qPers.toLowerCase())<0) return false;
     return true;
-  }).sort(function(a,b){ return ((habById(a.habId)?1:0)-(habById(b.habId)?1:0)) || natCmp(grupoDe(a),grupoDe(b))||natCmp(a.nombre,b.nombre); });
+  }).sort(function(a,b){
+    var ha=habById(a.habId), hb=habById(b.habId);
+    if(!ha!==!hb) return ha?1:-1;
+    if(ha && hb){ var d=(hotelIdx(ha.hotelId)-hotelIdx(hb.hotelId)) || natCmp(ha.piso||'',hb.piso||'') || natCmp(ha.num,hb.num); if(d) return d; }
+    return natCmp(grupoDe(a),grupoDe(b))||natCmp(a.nombre,b.nombre);
+  });
   var nCon=state.pers.filter(function(p){return habById(p.habId);}).length, nSin=state.pers.length-nCon;
   if(ui.fHotP && !hotelById(ui.fHotP)) ui.fHotP='';
   var mh=multiHotel();
