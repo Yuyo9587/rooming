@@ -100,6 +100,9 @@ details summary{cursor:pointer;font-weight:600;font-size:14px;margin-top:10px}
 .duprow{display:flex;gap:8px;align-items:center;border-top:1px solid #f1c3c3;padding:7px 0}
 tr.duptr td{background:#fff1f1}
 tr.sinhab td{background:#fff6d6}
+.ib.wa{filter:none}
+.wabtn{background:#1f9d55 !important;border-color:#1f9d55 !important;color:#fff !important}
+.wabar{background:#e9f7ef;border-radius:9px;padding:8px 10px;margin-bottom:10px}
 .sinhabsw{display:inline-block;width:12px;height:12px;border-radius:3px;background:#fff6d6;border:1px solid #e8c96a;vertical-align:-2px}
 .hotcell{font-size:13px;white-space:nowrap;max-width:150px;overflow:hidden;text-overflow:ellipsis}
 .errmsg{color:var(--sobre);font-weight:600}
@@ -526,7 +529,8 @@ function revisarDuplicado(i){
     cerrarModal();
     commit(function(){
       if(!keep.habId && del.habId) keep.habId=del.habId;
-      ['dni','cargo','cuartel','region','notas'].forEach(function(k){ if(!keep[k] && del[k]) keep[k]=del[k]; });
+      ['dni','tel','cargo','cuartel','region','notas'].forEach(function(k){ if(!keep[k] && del[k]) keep[k]=del[k]; });
+      if(!keep.waEnv && del.waEnv) keep.waEnv=del.waEnv;
       if(del.llego) keep.llego=true;
       descartar(del);
       state.pers=state.pers.filter(function(z){ return z.id!==del.id; });
@@ -897,6 +901,77 @@ function opcionesHab(selId){
     return '<optgroup label="'+esc(ht.nombre)+'">'+hs.filter(function(h){return h.hotelId===ht.id;}).map(opt).join('')+'</optgroup>';
   }).join('');
 }
+/* ---------- avisos por WhatsApp ---------- */
+function telWA(t){
+  var d=String(t||'').replace(/\D/g,'');
+  if(!d) return '';
+  if(d.indexOf('00')===0) d=d.slice(2);
+  if(d.indexOf('54')===0 && d.length>=12) d=d.slice(2);
+  if(d.charAt(0)==='9' && d.length===11) d=d.slice(1);
+  if(d.charAt(0)==='0') d=d.slice(1);
+  if(d.length===12){ for(var a=2;a<=4;a++){ if(d.substr(a,2)==='15'){ d=d.slice(0,a)+d.slice(a+2); break; } } }
+  return d.length===10 ? '549'+d : '';
+}
+function pendientesWA(){
+  return state.pers.filter(function(p){ return p.tel && habById(p.habId) && !p.waEnv; })
+    .sort(function(a,b){ var ha=habById(a.habId), hb=habById(b.habId); return (hotelIdx(ha.hotelId)-hotelIdx(hb.hotelId)) || natCmp(ha.num,hb.num) || natCmp(a.nombre,b.nombre); });
+}
+function botonWA(p){
+  if(!p.tel) return '<button class="ib" disabled title="Sin teléfono (cargalo con ✎)" style="opacity:.25">💬</button>';
+  if(!habById(p.habId)) return '<button class="ib" disabled title="Primero asignale una habitación" style="opacity:.35">💬</button>';
+  return '<button class="ib wa'+(p.waEnv?' waok':'')+'" data-wa="'+p.id+'" title="'+(p.waEnv?'Ya avisado el '+new Date(p.waEnv).toLocaleDateString('es-AR')+' · tocá para volver a mandar':'Mandar WhatsApp con el hotel')+'">'+(p.waEnv?'✅':'💬')+'</button>';
+}
+function mensajeWA(p){
+  var h=habById(p.habId); if(!h) return '';
+  var ht=hotelOf(h), e=state.evento, t=tipoOf(h);
+  var comp=occOf(h).filter(function(x){return x.id!==p.id;}).map(function(x){return x.nombre;});
+  var nom=String(p.nombre||'').split(' ')[0];
+  var l=['Hola '+nom+'! 👋','Te confirmamos el alojamiento para *'+(e.nombre||'el evento')+'*:',''];
+  l.push('🏨 *'+ht.nombre+'*');
+  if(ht.direccion) l.push('📍 '+ht.direccion);
+  l.push('🛏️ Habitación '+h.num+' ('+t.nombre+')');
+  if(comp.length) l.push('👥 Compartís con: '+comp.join(', '));
+  if(e.fechaIn) l.push('📅 Check-in: '+fmtFecha(e.fechaIn)+(e.fechaOut?' · Check-out: '+fmtFecha(e.fechaOut):''));
+  l.push(''); l.push('Cualquier consulta, respondé este mensaje. ¡Saludos!');
+  return l.join('\n');
+}
+function avisarWA(pid){
+  var p=persById(pid); if(!p) return;
+  var h=habById(p.habId);
+  var pend=pendientesWA().filter(function(x){return x.id!==pid;});
+  var num=telWA(p.tel);
+  var md=abrirModal('<h2>💬 Avisar por WhatsApp</h2>'+
+    '<p class="small muted" style="margin-top:-6px">'+esc(p.nombre)+(p.cuartel?' · '+esc(p.cuartel):'')+'</p>'+
+    (!hotelOf(h).direccion?'<p class="small" style="background:var(--parcial-bg);padding:6px 9px;border-radius:8px">⚠ El hotel <b>'+esc(hotelOf(h).nombre)+'</b> no tiene dirección cargada. Podés cargarla en “Hoteles y habitaciones”.</p>':'')+
+    '<label class="f">Teléfono<input type="tel" id="waTel" value="'+esc(p.tel)+'"></label>'+
+    '<p class="small" id="waTelOk" style="margin:4px 0 10px"></p>'+
+    '<label class="f">Mensaje (lo podés cambiar)<textarea id="waTxt" rows="10">'+esc(mensajeWA(p))+'</textarea></label>'+
+    '<div class="foot"><button class="btn left" id="waCer">Cerrar</button>'+
+      (p.waEnv?'<button class="btn" id="waDes">Marcar como no avisado</button>':'')+
+      '<button class="btn primary wabtn" id="waIr">Abrir WhatsApp</button></div>'+
+    '<div id="waSig" style="display:none;margin-top:12px;border-top:1px solid var(--line);padding-top:10px">'+
+      '<p class="small" style="margin:0 0 8px">✅ Marcado como avisado. Cuando termines de mandarlo en WhatsApp, volvé acá.</p>'+
+      (pend.length?'<button class="btn primary" id="waNext">Siguiente: '+esc(pend[0].nombre)+' → ('+pend.length+' sin avisar)</button>':'<p class="small"><b>No quedan más personas para avisar.</b></p>')+
+    '</div>');
+  var chk=function(){
+    var n=telWA($('#waTel',md).value);
+    $('#waTelOk',md).innerHTML = n ? '<span style="color:var(--libre)">✓ Número: +'+n.slice(0,2)+' '+n.slice(2,3)+' '+n.slice(3)+'</span>' : '<span style="color:var(--lleno,#b3261e)">⚠ No reconozco el número. Escribilo con código de área, por ejemplo <b>11 2345-6789</b> o <b>2235 123456</b>.</span>';
+    $('#waIr',md).disabled=!n;
+    return n;
+  };
+  $('#waTel',md).oninput=chk; chk();
+  $('#waCer',md).onclick=cerrarModal;
+  if($('#waDes',md)) $('#waDes',md).onclick=function(){ cerrarModal(); commit(function(){ delete p.waEnv; }); };
+  $('#waIr',md).onclick=function(){
+    var n=chk(); if(!n) return;
+    var tel=$('#waTel',md).value.trim();
+    window.open('https://wa.me/'+n+'?text='+encodeURIComponent($('#waTxt',md).value),'_blank');
+    commit(function(){ p.tel=tel; p.waEnv=Date.now(); });
+    $('#waSig',md).style.display='block';
+    if($('#waNext',md)) $('#waNext',md).onclick=function(){ cerrarModal(); avisarWA(pend[0].id); };
+  };
+}
+
 function editarPersona(pid){
   var p = pid ? persById(pid) : {nombre:'',cuartel:'',region:'',genero:'',cargo:'',dni:'',cubre:'Sí',notas:'',habId:null,llego:false};
   var nuevo=!pid;
@@ -908,6 +983,7 @@ function editarPersona(pid){
       '<label class="f">Género<select id="pGen"><option value="">Sin dato</option><option value="H"'+(p.genero==='H'?' selected':'')+'>Hombre</option><option value="M"'+(p.genero==='M'?' selected':'')+'>Mujer</option></select></label>'+
       '<label class="f">Cargo<input type="text" id="pCar" value="'+esc(p.cargo)+'" placeholder="Presidente, delegado…"></label>'+
       '<label class="f">DNI<input type="text" id="pDni" value="'+esc(p.dni)+'"></label>'+
+      '<label class="f">Teléfono / celular<input type="tel" id="pTel" value="'+esc(p.tel||'')+'" placeholder="Ej: 11 2345-6789"></label>'+
       '<label class="f">Cubre Federación'+selectCubre(p.cubre,'id="pCub"')+'</label>'+
       '<label class="f">Región<input type="text" id="pReg" value="'+esc(p.region)+'" placeholder="Región Centro…"></label>'+
       '<label class="f" style="grid-column:1/-1">Habitación<select id="pHab">'+opcionesHab(p.habId)+'</select></label>'+
@@ -921,7 +997,7 @@ function editarPersona(pid){
   var ok=function(){
     var nom=$('#pNom',md).value.trim(); if(!nom){ $('#pNom',md).focus(); return; }
     var nuevaHab=$('#pHab',md).value||null;
-    var datos={nombre:nom, cuartel:$('#pCua',md).value, region:$('#pReg',md).value.trim(), cubre:$('#pCub',md).value, genero:$('#pGen',md).value, cargo:$('#pCar',md).value.trim(), dni:$('#pDni',md).value.trim(), notas:$('#pNot',md).value.trim(), llego:$('#pLle',md).checked, genSug:false};
+    var datos={nombre:nom, cuartel:$('#pCua',md).value, region:$('#pReg',md).value.trim(), cubre:$('#pCub',md).value, genero:$('#pGen',md).value, cargo:$('#pCar',md).value.trim(), dni:$('#pDni',md).value.trim(), tel:$('#pTel',md).value.trim(), notas:$('#pNot',md).value.trim(), llego:$('#pLle',md).checked, genSug:false};
     cerrarModal();
     var target;
     commit(function(){
@@ -1168,6 +1244,9 @@ function renderPersonas(v){
      '</div></div>'+
     '<div class="filters"><div class="seg" id="fAsig">'+[['','Todos ('+state.pers.length+')'],['sin','Sin habitación ('+nSin+')'],['con','Con habitación ('+nCon+')']].map(function(o){return '<button data-v="'+o[0]+'" class="'+(ui.fAsig===o[0]?'on':'')+'">'+o[1]+'</button>';}).join('')+'</div>'+
      (nSin?'<span class="small muted"><span class="sinhabsw"></span> amarillo = falta asignar habitación</span>':'')+'</div>'+
+    (function(){ var pend=pendientesWA().length, conTel=state.pers.filter(function(p){return p.tel;}).length;
+       if(!conTel) return '';
+       return '<div class="row wabar"><span class="small" style="flex:1"><b>💬 Avisos por WhatsApp:</b> '+(pend?pend+' con habitación y teléfono todavía sin avisar.':'todos los que tienen habitación y teléfono ya fueron avisados.')+'</span>'+(pend?'<button class="btn sm wabtn" id="bWaPend">Avisar uno por uno</button>':'')+'</div>'; })()+
     (DUP.pares.length?'<div style="margin-bottom:10px">'+cardDuplicados()+'</div>':'')+
     (function(){ var ns=state.pers.filter(function(p){return p.genero&&p.genSug;}).length; return ns?'<div class="row" style="background:var(--parcial-bg);border-radius:9px;padding:8px 10px;margin-bottom:10px"><span class="small" style="flex:1"><b>'+ns+'</b> con género sugerido por el nombre (borde punteado). Corregí los que estén mal y después confirmá el resto.</span><button class="btn sm" id="bConfSug">✓ Confirmar los sugeridos</button></div>':''; })()+
     (lista.length?'<div class="tblwrap"><table class="tbl"><thead><tr><th>Nombre</th><th>Cuartel</th><th>Gén.</th><th>Cargo</th><th title="Cubre Federación">Cubre Fed.</th>'+(mh?'<th>Hotel</th>':'')+'<th>Habitación</th><th title="Llegó / retiró llave">Llegó</th><th></th></tr></thead><tbody>'+
@@ -1180,7 +1259,7 @@ function renderPersonas(v){
        (mh?'<td class="hotcell">'+(hb?'🏨 '+esc(hotelOf(hb).nombre):'<span class="muted">—</span>')+'</td>':'')+
        '<td><select data-pf="habId">'+opcionesHab(p.habId)+'</select></td>'+
        '<td><input type="checkbox" data-pf="llego"'+(p.llego?' checked':'')+'></td>'+
-       '<td style="white-space:nowrap"><button class="ib" data-editp2="'+p.id+'" title="Más datos">✎</button><button class="ib" data-delp="'+p.id+'" title="Eliminar">🗑</button></td></tr>';
+       '<td style="white-space:nowrap">'+botonWA(p)+'<button class="ib" data-editp2="'+p.id+'" title="Más datos">✎</button><button class="ib" data-delp="'+p.id+'" title="Eliminar">🗑</button></td></tr>';
      }).join('')+'</tbody></table></div>' : '<p class="muted">'+(state.pers.length?'Sin resultados.':'Todavía no hay personas cargadas.')+'</p>')+
    '</div>'+
   '</div>';
@@ -1225,6 +1304,8 @@ function renderPersonas(v){
     }; });
   });
   $all('[data-editp2]').forEach(function(b){ b.onclick=function(){ editarPersona(b.dataset.editp2); }; });
+  $all('[data-wa]').forEach(function(b){ b.onclick=function(){ avisarWA(b.dataset.wa); }; });
+  if($('#bWaPend')) $('#bWaPend').onclick=function(){ var l=pendientesWA(); if(l.length) avisarWA(l[0].id); };
   if($('#bConfSug')) $('#bConfSug').onclick=function(){ var n=0; commit(function(){ state.pers.forEach(function(p){ if(p.genSug){ p.genSug=false; n++; } }); }); toast(n+' confirmado'+(n!==1?'s':'')); };
   $all('[data-delp]').forEach(function(b){ b.onclick=function(){ var p=persById(b.dataset.delp); confirmar('Eliminar persona','<p>¿Eliminar a <b>'+esc(p.nombre)+'</b>?</p>','Eliminar',true).then(function(ok){ if(ok) commit(function(){ descartar(p); state.pers=state.pers.filter(function(x){return x.id!==p.id;}); }); }); }; });
 }
@@ -1317,6 +1398,7 @@ var CAMPOS=[
   ['apellidos','Apellido(s)',/^apellidos?\b/],
   ['nombre','Nombre y apellido juntos (solo si están en una misma columna)',/^(nombre y apellido|apellido y nombre|nombre completo|apellido y nombres|nombres? y apellidos?)/],
   ['dni','DNI',/(^|\s)d\.?\s*n\.?\s*i|documento/],
+  ['tel','Teléfono / celular',/telef|celular|whats|movil|(^|\s)cel(\s|$|\.)/],
   ['cargo','Cargo',/cargo|funcion|puesto/],
   ['cuartel','Cuartel / institución',/cuartel|institucion|asociacion|localidad|region/],
   ['genero','Género',/genero|sexo/],
@@ -1335,7 +1417,7 @@ function autoMapeo(head, sinMemoria){
     if(c[0]==='nombre' && hayNomSep) return;            // si hay Nombres y Apellidos separados, se usan esos
     map[c[0]]=h; usado[h]=1;
   });
-  var ORDEN=['nombre','nombres','apellidos','dni','acomp','genero','cargo','cuartel','notas'];
+  var ORDEN=['nombre','nombres','apellidos','dni','tel','acomp','genero','cargo','cuartel','notas'];
   ORDEN.map(function(k){ return CAMPOS.filter(function(c){return c[0]===k;})[0]; }).forEach(function(c){
     if(map[c[0]]!==undefined) return;
     if(c[0]==='nombre' && hayNomSep) return;
@@ -1357,7 +1439,7 @@ function construirPersonas(filas, map, opt){
     var region=opt.region?regionDe(cargo):'';
     var gen=parseGenero(g('genero')), sug=false;
     if(!gen && opt.sugerir){ gen=adivinarGenero(nom); sug=!!gen; }
-    out.push({nombre:nom, dni:limpiarDni(g('dni')), cargo:cargo, cuartel:cuartel, region:region, cubre:'Sí', genero:gen, genSug:sug, notas:g('notas')});
+    out.push({nombre:nom, dni:limpiarDni(g('dni')), tel:g('tel'), cargo:cargo, cuartel:cuartel, region:region, cubre:'Sí', genero:gen, genSug:sug, notas:g('notas')});
     if(opt.acomp && col.acomp>=0){
       separarAcomp(g('acomp')).forEach(function(a){
         var an=opt.mayus?capitalizar(a.nombre):a.nombre, ag=opt.sugerir?adivinarGenero(an):'';
@@ -1449,7 +1531,7 @@ function abrirMapeo(filas, titulo, auto){
       c.nuevos.forEach(function(p){ state.pers.push(Object.assign({id:uid(), habId:null, llego:false, origen:'form'}, p)); });
       c.yaEstan.forEach(function(x){
         var v=x.viejo, n=x.nuevo, cambio=false;
-        ['dni','cargo','cuartel','region','cubre'].forEach(function(f){ if(!v[f] && n[f]){ v[f]=n[f]; cambio=true; } });
+        ['dni','tel','cargo','cuartel','region','cubre'].forEach(function(f){ if(!v[f] && n[f]){ v[f]=n[f]; cambio=true; } });
         if(!v.genero && n.genero){ v.genero=n.genero; v.genSug=n.genSug; cambio=true; }
         if(!v.origen) v.origen='form';
         if(cambio) completados++;
