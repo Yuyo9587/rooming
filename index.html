@@ -64,8 +64,14 @@ label.f input,label.f select,label.f textarea{color:var(--ink);font-weight:400;f
 /* Board */
 .board{display:grid;grid-template-columns:320px 1fr;gap:18px;align-items:start}
 @media (max-width:900px){.board{grid-template-columns:1fr}}
-.side{position:sticky;top:10px;display:flex;flex-direction:column;gap:14px;max-height:calc(100vh - 20px)}
-@media (max-width:900px){.side{position:static;max-height:none}}
+.side{position:sticky;top:10px;display:flex;flex-direction:column;gap:14px;max-height:calc(100vh - 20px);overflow-y:auto;overscroll-behavior:contain;padding:0 3px 3px 0}
+.side>*{flex:none}
+.side>.pool{max-height:max(340px, calc(100vh - 250px))}
+@media (max-width:900px){.side{position:static;max-height:none;overflow:visible;padding:0}.side>.pool{max-height:none}.side .pool-list{max-height:55vh}}
+.aviso.cerrado{padding-top:10px;padding-bottom:10px}
+.avhead{display:flex;align-items:center;gap:8px;width:100%;border:0;background:transparent;padding:0;cursor:pointer;text-align:left;font-weight:700}
+.avhead .avtog{margin-left:auto;font-size:13px;font-weight:600;color:var(--muted);white-space:nowrap}
+.avhead:hover .avtog{color:var(--ink)}
 .stats{display:grid;grid-template-columns:repeat(2,1fr);gap:8px}
 .stat{border-radius:10px;padding:8px 10px;background:#faf8f6;border:1px solid var(--line)}
 .stat b{font-family:"Barlow Condensed",Barlow,system-ui,sans-serif;font-size:24px;display:block;line-height:1}
@@ -111,6 +117,8 @@ tr.sinhab td{background:#fff6d6}
 .warns ul{margin:6px 0 0;padding-left:18px}
 .selbanner{position:sticky;top:0;z-index:5;background:#1f1b18;color:#fff;border-radius:10px;padding:10px 14px;display:flex;gap:10px;align-items:center;margin-bottom:12px;flex-wrap:wrap}
 .selbanner b{color:#ffd27a}
+.selbanner .btn{color:var(--ink)}
+.selbanner .selhint{font-size:13px;color:#cfc6bd}
 
 .filters{display:flex;gap:8px;flex-wrap:wrap;align-items:center;margin-bottom:10px}
 .seg{display:inline-flex;border:1px solid var(--line);border-radius:9px;overflow:hidden;background:#fff}
@@ -132,6 +140,9 @@ tr.sinhab td{background:#fff6d6}
 .room.drop{outline:3px dashed var(--accent);outline-offset:1px}
 .room.target{cursor:pointer}
 .room.target:hover{transform:translateY(-1px);box-shadow:0 4px 14px rgba(0,0,0,.09)}
+.room.dim{opacity:.45;transition:opacity .12s,transform .08s}
+@media (hover:hover){.room.dim:hover{opacity:.9}}
+.room.dim .occ li.empty,.room.target.dim .occ li.empty{border-color:#ddd5cc;color:#a59c93}
 .room.st-libre{border-left-color:var(--libre)}
 .room.st-parcial{border-left-color:var(--parcial);background:linear-gradient(#fffdf8,#fff)}
 .room.st-completa{border-left-color:var(--completa);background:#f9fafb}
@@ -382,7 +393,7 @@ if(!state.migr.singleMat){
   state.migr.singleMat=true;
 }
 
-var ui = { tab:'rooming', sel:null, q:'', fEst:'todas', fTipo:'', fPiso:'', fGen:'', fHotel:'', qPool:'', qPers:'', fCuartel:'', fAsig:'', fHotP:'' };
+var ui = { avCerr:{dup:false, rev:false}, tab:'rooming', sel:null, q:'', fEst:'todas', fTipo:'', fPiso:'', fGen:'', fHotel:'', qPool:'', qPers:'', fCuartel:'', fAsig:'', fHotP:'' };
 var undoStack = [];
 var ART = null, DL = null, MCP = null, capsReady = false;
 
@@ -501,9 +512,14 @@ function dupBadge(p){
   return ' <span class="dupb" title="Posible duplicado de: '+esc(d.map(function(x){return x.nombre;}).join(', '))+'">⚠ ¿Duplicado?</span>';
 }
 function etiquetaUbic(p){ var h=habById(p.habId); return h?etiquetaHab(h):'sin habitación'; }
-function cardDuplicados(){
+function cabezaAviso(clave, titulo){
+  var cerr=!!ui.avCerr[clave];
+  return '<button type="button" class="avhead" data-avtog="'+clave+'" aria-expanded="'+(cerr?'false':'true')+'">'+titulo+'<span class="avtog">'+(cerr?'Ver ▾':'Ocultar ▴')+'</span></button>';
+}
+function cardDuplicados(plegable){
   var ps=DUP.pares; if(!ps.length) return '';
-  return '<div class="card dupcard"><b>⚠ Posibles duplicados ('+ps.length+')</b>'+
+  if(plegable && ui.avCerr.dup) return '<div class="card dupcard aviso cerrado">'+cabezaAviso('dup','⚠ Posibles duplicados ('+ps.length+')')+'</div>';
+  return '<div class="card dupcard'+(plegable?' aviso':'')+'">'+(plegable?cabezaAviso('dup','⚠ Posibles duplicados ('+ps.length+')'):'<b>⚠ Posibles duplicados ('+ps.length+')</b>')+
     '<p class="small muted" style="margin:4px 0 6px">Parece que estas personas se anotaron dos veces. Revisalas para no darles dos habitaciones.</p>'+
     ps.slice(0,6).map(function(x,i){
       return '<div class="duprow"><div style="flex:1;min-width:0" class="small"><b>'+esc(x.a.nombre)+'</b> ('+etiquetaUbic(x.a)+')<br><b>'+esc(x.b.nombre)+'</b> ('+etiquetaUbic(x.b)+')<br><span class="muted">'+esc(x.motivo)+'</span></div>'+
@@ -558,13 +574,24 @@ function problemasAsignar(p, h){
   dupDe(p).forEach(function(d){ if(d.habId) probs.push('parece la misma persona que '+d.nombre+', que ya está en '+etiquetaUbic(d)); });
   return probs;
 }
-function asignar(pid, hid){
+/* Habitación recomendada al mover a alguien: con lugar y vacía o con gente del mismo género.
+   Si la persona no tiene género cargado, alcanza con que tenga lugar. Solo resalta: no bloquea nada. */
+function encajaEn(p, h){
+  if(!p || h.bloqueada || p.habId===h.id) return false;
+  var occ=occOf(h).filter(function(o){ return o.id!==p.id; });
+  if(occ.length >= capOf(h)) return false;
+  if(!p.genero) return true;
+  return occ.every(function(o){ return o.genero===p.genero; });
+}
+function asignar(pid, hid, mantenerSel){
   var p=persById(pid); if(!p) return;
   if(hid===null){ if(p.habId){ commit(function(){ p.habId=null; }); toast(p.nombre+' quedó sin habitación'); } return; }
   var h=habById(hid); if(!h || p.habId===hid) return;
   var probs=problemasAsignar(p,h);
-  var hacer=function(){ commit(function(){ p.habId=hid; p.llego = p.llego; }); toast(p.nombre+' → '+etiquetaHab(h)); };
+  var hacer=function(){ if(mantenerSel) ui.sel=null; commit(function(){ p.habId=hid; p.llego = p.llego; }); toast(p.nombre+' → '+etiquetaHab(h)); };
   if(probs.length){
+    // Si se cancela el aviso, la persona sigue elegida para tocar otra habitación.
+    if(mantenerSel){ ui.sel=pid; render(); }
     confirmar('¿Asignar igual?', '<p>Al poner a <b>'+esc(p.nombre)+'</b> en <b>'+esc(etiquetaHab(h))+'</b>: '+probs.map(esc).join(', ')+'.</p>'+
       (probs.indexOf('quedarían hombres y mujeres juntos')>-1?'<p class="muted small">Si es una pareja o familia, marcá la habitación como <b>“mixta permitida”</b> y no vuelve a avisar.</p>':''),
       'Asignar igual').then(function(ok){ if(ok) hacer(); });
@@ -709,14 +736,17 @@ function roomCard(h){
       '<span class="gb'+(p.genSug?' sug':'')+'">'+genLetra(p.genero)+'</span><span class="pn">'+esc(p.nombre)+dupBadge(p)+'<small>'+esc(grupoDe(p)||'—')+(p.cubre==='No'?' · <b style="color:var(--sobre)">No cubre Fed.</b>':'')+'</small></span>'+
       '<button class="ib" data-editp="'+p.id+'" title="Editar">✎</button><button class="ib" data-unassign="'+p.id+'" title="Sacar de la habitación">×</button></li>';
   }).join('');
-  if(!h.bloqueada) for(var j=occ.length;j<cap;j++) lis+='<li class="empty">'+(ui.sel?'Tocá para poner acá':'Lugar libre')+'</li>';
+  var selP = ui.sel ? persById(ui.sel) : null;
+  var propia = selP && selP.habId===h.id;
+  var encaja = selP && encajaEn(selP, h);
+  if(!h.bloqueada) for(var j=occ.length;j<cap;j++) lis+='<li class="empty">'+(encaja?'Tocá para poner acá':'Lugar libre')+'</li>';
   var flags=[];
   var gs=generosHab(h).filter(function(x){return x!=='N';});
   if(mezcla(h)) flags.push('<span class="flag warn">⚠ Mezcla H/M</span>');
   else if(gs.length===1) flags.push('<span class="flag g'+gs[0]+'">'+(gs[0]==='H'?'Hombres':'Mujeres')+'</span>');
   if(h.mixta) flags.push('<span class="flag">Mixta permitida</span>');
   if(t.compartida) flags.push('<span class="flag">Cama compartida</span>');
-  var target = ui.sel && !h.bloqueada ? ' target' : '';
+  var target = !selP ? '' : encaja ? ' target' : propia ? '' : (h.bloqueada ? ' dim' : ' target dim');
   return '<div class="room st-'+est+target+'" data-hab="'+h.id+'">'+
     '<div class="rh"><span class="num">'+esc(h.num)+'</span><span class="tipo">'+esc(t.nombre)+'</span><span class="pill '+est+'">'+(est==='bloq'?'Bloqueada':occ.length+'/'+cap)+'</span><button class="ib" data-edith="'+h.id+'" title="Editar habitación">⋯</button></div>'+
     '<div class="beds" title="Lugares: '+occ.length+' de '+cap+' personas">'+beds+'</div>'+
@@ -773,8 +803,7 @@ function renderRooming(v){
   }).sort(function(a,b){ return natCmp(grupoDe(a),grupoDe(b)) || natCmp(a.nombre,b.nombre); });
   var faltan = P.length-asign;
 
-  var side =
-   '<aside class="side">'+
+  var resumen =
     '<div class="card"><div class="stats">'+
       '<div class="stat libre"><b>'+cnt.libre+'</b><span>Hab. libres</span></div>'+
       '<div class="stat parcial"><b>'+cnt.parcial+'</b><span>A medio ocupar</span></div>'+
@@ -786,9 +815,14 @@ function renderRooming(v){
         (faltan>libresTotal?'<div class="small" style="color:var(--sobre);font-weight:700;margin-top:4px">⚠ Faltan '+(faltan-libresTotal)+' lugar'+((faltan-libresTotal)!==1?'es':'')+' para los que quedan sin ubicar</div>':'')+
         hotelesHtml+
       '</div>'+
-    '</div></div>'+
-    cardDuplicados()+
-    (w.length?'<div class="card warns"><b>Revisar</b><ul>'+w.slice(0,8).map(function(x){return '<li>'+esc(x.t)+'</li>';}).join('')+(w.length>8?'<li>…y '+(w.length-8)+' más</li>':'')+'</ul></div>':'')+
+    '</div></div>';
+  // Avisos plegables: cerrados siguen mostrando cuántos hay y se pueden volver a abrir.
+  var avisos =
+    cardDuplicados(true)+
+    (w.length?'<div class="card warns aviso'+(ui.avCerr.rev?' cerrado':'')+'">'+cabezaAviso('rev','Revisar ('+w.length+')')+
+      (ui.avCerr.rev?'':'<ul>'+w.slice(0,8).map(function(x){return '<li>'+esc(x.t)+'</li>';}).join('')+(w.length>8?'<li>…y '+(w.length-8)+' más</li>':'')+'</ul>')+'</div>':'');
+  var side =
+   '<aside class="side">'+
     '<div class="card pool" id="pool" data-pooldrop="1">'+
       '<div class="row" style="justify-content:space-between"><h3 style="margin:0">Sin habitación ('+faltan+')</h3><button class="btn sm" id="bAddP">+ Persona</button></div>'+
       '<div id="pendBox">'+bannerPend()+'</div>'+
@@ -797,10 +831,13 @@ function renderRooming(v){
       '<div class="pool-list">'+(pool.length?pool.map(function(p){return personaChip(p);}).join(''):'<div class="muted small" style="padding:10px 4px">'+(P.length?(faltan?'Sin resultados':'¡Todos tienen habitación! 🎉'):'Traé los inscriptos del formulario o cargalos en la pestaña <a href="#personas">Personas</a>.')+'</div>')+'</div>'+
       '<div class="small muted" style="margin-top:8px">Arrastrá a una habitación, o tocá un nombre y después la habitación.</div>'+
     '</div>'+
+    avisos+
+    resumen+
    '</aside>';
 
   var sel = ui.sel ? persById(ui.sel) : null;
-  var banner = sel ? '<div class="selbanner">Moviendo a <b>'+esc(sel.nombre)+'</b> — tocá la habitación de destino'+(sel.habId?' o <button class="btn sm" id="bSacar">Sacar de la habitación</button>':'')+'<button class="btn sm" id="bCancelSel" style="margin-left:auto">Cancelar</button></div>' : '';
+  var selHint = sel ? '<span class="selhint">Resaltadas: las que tienen lugar'+(sel.genero?' y están vacías o con '+(sel.genero==='H'?'hombres':'mujeres'):'')+'.</span>' : '';
+  var banner = sel ? '<div class="selbanner">Moviendo a <b>'+esc(sel.nombre)+'</b> — tocá la habitación de destino'+selHint+(sel.habId?' o <button class="btn sm" id="bSacar">Sacar de la habitación</button>':'')+'<button class="btn sm" id="bCancelSel" style="margin-left:auto">Cancelar</button></div>' : '';
 
   var ests=[['todas','Todas'],['libre','Libres'],['parcial','Medio ocupar'],['completa','Completas'],['bloq','Bloqueadas']];
   var filtros =
@@ -833,7 +870,12 @@ function renderRooming(v){
     }).join('');
   } else cuerpo=bloquePisos(lista);
 
+  // Conserva dónde estaba desplazada la columna izquierda y la lista al redibujar.
+  var oSide=$('.side',v), oList=$('.pool-list',v);
+  var scSide=oSide?oSide.scrollTop:0, scList=oList?oList.scrollTop:0;
   v.innerHTML='<div class="board">'+side+'<section>'+banner+filtros+cuerpo+'</section></div>';
+  if(scSide) $('.side',v).scrollTop=scSide;
+  if(scList) $('.pool-list',v).scrollTop=scList;
 
   // eventos de filtros
   var qr=$('#qRooms'); qr.oninput=function(){ ui.q=qr.value; var pos=qr.selectionStart; render(); var n=$('#qRooms'); n.focus(); try{n.setSelectionRange(pos,pos);}catch(e){} };
@@ -844,6 +886,7 @@ function renderRooming(v){
   $('#fTipo').onchange=function(e){ ui.fTipo=e.target.value; render(); };
   if($('#fPiso')) $('#fPiso').onchange=function(e){ ui.fPiso=e.target.value==='__todos'?'':e.target.value; if(e.target.value==='__todos') ui.fPiso=''; render(); };
   $('#fGen').onchange=function(e){ ui.fGen=e.target.value; render(); };
+  $all('[data-avtog]').forEach(function(b){ b.onclick=function(){ var k=b.dataset.avtog; ui.avCerr[k]=!ui.avCerr[k]; render(); }; });
   $('#bAddP').onclick=function(){ editarPersona(null); };
   $('#bAuto').onclick=autoAsignar;
   if($('#bTraer2')) $('#bTraer2').onclick=function(){ traerDePlanilla(true); };
@@ -866,7 +909,7 @@ function bindViewEvents(){
     if(pk && !(ui.sel && room && ui.sel!==pk.dataset.pick)){
       ui.sel = ui.sel===pk.dataset.pick ? null : pk.dataset.pick; render(); return;
     }
-    if(ui.sel && room){ var id=ui.sel; ui.sel=null; asignar(id, room.dataset.hab); render(); return; }
+    if(ui.sel && room){ var id=ui.sel; ui.sel=null; asignar(id, room.dataset.hab, true); render(); return; }
     if(ui.sel && t.closest('#pool')){ var id2=ui.sel; ui.sel=null; asignar(id2,null); render(); return; }
   });
   var dragId=null;
