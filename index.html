@@ -11,7 +11,7 @@
   --bg:#f5f2ee; --panel:#ffffff; --ink:#1f1b18; --muted:#6f6760; --line:#e4ddd5;
   --accent:#b3261e; --accent-d:#8c1c16;
   --libre:#2e7d32; --libre-bg:#e8f4e9;
-  --parcial:#c77c02; --parcial-bg:#fdf1dc;
+  --parcial:#c77c02; --parcial-bg:#fdf1dc; --parcial-tx:#9a5c00;
   --completa:#46586a; --completa-bg:#e7ecf1;
   --sobre:#c62828; --sobre-bg:#fde7e7;
   --bloq:#8a8580; --bloq-bg:#eeebe7;
@@ -35,8 +35,8 @@ h1,h2,h3,h4{font-family:"Barlow Condensed",Barlow,sans-serif;margin:0;letter-spa
 .btn:disabled{opacity:.45;cursor:default}
 .btn.primary{background:var(--accent);border-color:var(--accent);color:#fff}
 .btn.primary:hover{background:var(--accent-d)}
-.btn.primary.pulse{box-shadow:0 0 0 0 rgba(255,210,122,.7);animation:pulse 1.8s infinite}
-@keyframes pulse{70%{box-shadow:0 0 0 8px rgba(255,210,122,0)}100%{box-shadow:0 0 0 0 rgba(255,210,122,0)}}
+/* Hay cambios sin guardar: anillo ámbar fijo alrededor de Guardar (sin titilar) */
+.btn.primary.pulse{box-shadow:0 0 0 2px #1f1b18,0 0 0 5px #ffd27a}
 .btn.dark{background:#2f2a26;border-color:#4a433d;color:#fff}
 .btn.dark:hover{background:#3b3530}
 .btn.ghost{background:transparent;border-color:transparent}
@@ -77,9 +77,14 @@ label.f input,label.f select,label.f textarea{color:var(--ink);font-weight:400;f
 .stat b{font-family:"Barlow Condensed",Barlow,system-ui,sans-serif;font-size:24px;display:block;line-height:1}
 .stat span{font-size:12px;color:var(--muted);font-weight:600}
 .stat.libre{background:var(--libre-bg);border-color:#cfe6d1}.stat.libre b{color:var(--libre)}
-.stat.parcial{background:var(--parcial-bg);border-color:#f3dcb0}.stat.parcial b{color:var(--parcial)}
+.stat.parcial{background:var(--parcial-bg);border-color:#f3dcb0}.stat.parcial b{color:var(--parcial-tx)}
 .stat.completa{background:var(--completa-bg);border-color:#d3dce4}.stat.completa b{color:var(--completa)}
 .stat.wide{grid-column:span 2}
+.frase{font-size:15px;line-height:1.35;margin:0 0 12px;padding:10px 12px;border-radius:10px;background:#faf8f6;border:1px solid var(--line)}
+.frase b{font-family:"Barlow Condensed",Barlow,system-ui,sans-serif;font-size:21px;line-height:1}
+.frase .nw{white-space:nowrap}
+.frase .falta{display:block;margin-top:4px;color:var(--sobre);font-weight:700;font-size:14px}
+.resumen .stat b{font-size:19px}
 .bar{height:8px;border-radius:5px;background:#eee8e2;overflow:hidden;margin-top:6px;display:flex}
 .bar i{display:block;height:100%}
 .pool{display:flex;flex-direction:column;min-height:180px;overflow:hidden}
@@ -153,7 +158,7 @@ tr.sinhab td{background:#fff6d6}
 .rh .tipo{font-size:12.5px;color:var(--muted);flex:1;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
 .pill{font-size:11.5px;font-weight:700;border-radius:20px;padding:2px 8px;white-space:nowrap}
 .pill.libre{background:var(--libre-bg);color:var(--libre)}
-.pill.parcial{background:var(--parcial-bg);color:var(--parcial)}
+.pill.parcial{background:var(--parcial-bg);color:var(--parcial-tx)}
 .pill.completa{background:var(--completa-bg);color:var(--completa)}
 .pill.sobre{background:#f9d0d0;color:var(--sobre)}
 .pill.bloq{background:#e2ddd8;color:#5f5a55}
@@ -166,7 +171,7 @@ tr.sinhab td{background:#fff6d6}
 .occ li .pn{flex:1;font-weight:600;font-size:14px;line-height:1.1;min-width:0}
 .occ li .pn small{display:block;font-weight:400;color:var(--muted);font-size:12px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
 .occ li.llego .pn::after{content:" ✓";color:var(--libre)}
-.occ li.empty{color:#a59c93;font-size:13px;cursor:default;border:1px dashed #ddd5cc;justify-content:center;padding:4px}
+.occ li.empty{color:#7d746b;font-size:13px;cursor:default;border:1px dashed #ddd5cc;justify-content:center;padding:4px}
 .room.target .occ li.empty{border-color:var(--accent);color:var(--accent)}
 .ib{border:0;background:transparent;cursor:pointer;color:#a59c93;font-size:15px;padding:2px 5px;border-radius:5px;line-height:1}
 .ib:hover{background:#eee6de;color:var(--ink)}
@@ -207,6 +212,16 @@ tr.sinhab td{background:#fff6d6}
 
 /* ---------- Solo celular / pantallas angostas (en la compu no cambia nada) ---------- */
 @media (max-width:900px){
+  /* Encabezado compacto: nombre del evento, estado de guardado y los 4 botones a la vista */
+  .top{display:grid;grid-template-columns:minmax(0,1fr);gap:7px;padding:9px 12px 10px}
+  .top .logo{display:none}
+  .ev{min-width:0}
+  .ev h1{font-size:19px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+  .ev .sub{font-size:12px;margin-top:1px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+  .actions{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:6px}
+  .actions .savestate{grid-column:1/-1;margin:0;font-size:12.5px}
+  .actions .btn{justify-content:center;text-align:center;white-space:normal;line-height:1.1;padding:6px 4px;font-size:13px;min-height:40px}
+  .tabs{padding:0 8px}
   /* Barra fija abajo mientras se mueve a alguien */
   .selbanner{position:fixed;left:0;right:0;bottom:0;top:auto;z-index:40;margin:0;border-radius:14px 14px 0 0;padding:10px 14px calc(10px + env(safe-area-inset-bottom));box-shadow:0 -6px 20px rgba(0,0,0,.22);gap:6px 10px}
   .selbanner .selhint{flex-basis:100%;order:3}
@@ -241,8 +256,11 @@ tr.sinhab td{background:#fff6d6}
 
   /* Botones chiquitos: zona para tocar más grande y la × separada del lápiz */
   .ib{min-width:40px;min-height:40px;display:inline-flex;align-items:center;justify-content:center;font-size:17px}
-  .occ li{gap:6px}
-  .occ li [data-unassign]{margin-left:8px}
+  .occ li{gap:6px;padding:3px 0 3px 2px}
+  .occ li .pn{line-height:1.2}
+  .occ li .pn small{white-space:normal;overflow:visible}
+  .occ li [data-editp]{margin-left:-4px}
+  .occ li [data-unassign]{margin-left:8px;margin-right:-10px}
   .rh .ib{margin:-9px -8px -9px 0}
   .chip{padding:4px 4px 4px 8px}
 }
@@ -390,6 +408,8 @@ function menuEventos(){
       '<div class="row" style="margin-top:10px"><button class="btn primary" id="evCrear">+ Crear y abrir</button></div>'+
     '</div>'+
     '<div class="foot"><button class="btn" id="evCer">Cerrar</button></div>');
+  // Lo primero es la lista de eventos: el cursor no queda en "Crear evento nuevo" (y en el celular no se abre el teclado).
+  setTimeout(function(){ var b=$('[data-abrirev]',md); if(b) b.focus(); else { md.setAttribute('tabindex','-1'); md.style.outline='none'; md.focus(); } },40);
   $('#evCer',md).onclick=cerrarModal;
   $all('[data-abrirev]',md).forEach(function(b){ b.onclick=function(){ cerrarModal(); abrirEvento(b.dataset.abrirev); }; });
   $all('[data-borrarev]',md).forEach(function(b){ b.onclick=function(){ cerrarModal(); borrarEvento(b.dataset.borrarev); }; });
@@ -743,7 +763,7 @@ function renderHeader(){
   if(!capsReady){ ss.textContent=''; }
   else if(typeof nubeActiva==='function' && nubeActiva()){
     var tx={ok:'☁ Guardado en Google', guardando:'☁ Guardando…', leyendo:'☁ Buscando cambios…', offline:'☁ Sin internet: se guarda al volver', error:'☁ Problema con Google'}[nubeEst.estado]||'☁ Google';
-    ss.textContent=tx; ss.className='savestate'+((nubeEst.estado==='error'||nubeEst.estado==='offline'||nube.pend)?' dirty':''); bs.textContent='Guardar'; bs.classList.remove('pulse');
+    ss.textContent=tx; ss.className='savestate'+((nubeEst.estado==='error'||nubeEst.estado==='offline'||nube.pend)?' dirty':''); bs.textContent='Guardar'; bs.classList.toggle('pulse', !!nube.pend);
   }
   else if(ART){ ss.textContent = dirty ? '● Cambios sin guardar' : '✓ Guardado'; ss.className='savestate'+(dirty?' dirty':''); bs.textContent='Guardar'; bs.classList.toggle('pulse', dirty); }
   else { ss.textContent='Se guarda en este navegador'; ss.className='savestate'; bs.textContent='Guardar copia'; bs.classList.remove('pulse'); }
@@ -857,8 +877,13 @@ function renderRooming(v){
   }).sort(function(a,b){ return natCmp(grupoDe(a),grupoDe(b)) || natCmp(a.nombre,b.nombre); });
   var faltan = P.length-asign;
 
+  // Una sola frase clara: cuántas personas faltan ubicar y cuántos lugares libres quedan (en todo el evento).
+  var frase = '<div class="frase"><span class="nw">'+(faltan ? 'Faltan ubicar <b>'+faltan+'</b> persona'+(faltan!==1?'s':'') : '¡Todos tienen habitación!')+'</span>'+
+    ' · <span class="nw">Queda'+(libresTotal!==1?'n':'')+' <b>'+libresTotal+'</b> lugar'+(libresTotal!==1?'es':'')+' libre'+(libresTotal!==1?'s':'')+'</span>'+(ui.fHotel?' en todos los hoteles':'')+
+    (faltan>libresTotal ? '<span class="falta">⚠ Faltan '+(faltan-libresTotal)+' lugar'+((faltan-libresTotal)!==1?'es':'')+' para los que quedan sin ubicar</span>' : '')+
+  '</div>';
   var resumen =
-    '<div class="card"><div class="stats">'+
+    '<div class="card resumen">'+frase+'<div class="stats">'+
       '<div class="stat libre"><b>'+cnt.libre+'</b><span>Hab. libres</span></div>'+
       '<div class="stat parcial"><b>'+cnt.parcial+'</b><span>A medio ocupar</span></div>'+
       '<div class="stat completa"><b>'+(cnt.completa+cnt.sobre)+'</b><span>Completas</span></div>'+
@@ -866,7 +891,6 @@ function renderRooming(v){
       (ui.fHotel?'<div class="stat wide" style="background:#fff;border-style:dashed"><span>Mostrando solo: <b>'+esc(hotelById(ui.fHotel).nombre)+'</b></span></div>':'')+
       '<div class="stat wide"><span title="Se cuenta por personas: una matrimonial son 2 lugares, una single matrimonial 1.">Ocupación: '+ocup+' de '+camas+' lugares ('+pct+'%)'+(cnt.bloq?' · '+cnt.bloq+' bloqueada'+(cnt.bloq>1?'s':''):'')+'</span><div class="bar"><i style="width:'+pct+'%;background:var(--accent)"></i></div>'+
         '<div class="small muted" style="margin-top:6px">'+P.length+' personas · <span style="color:var(--h);font-weight:700">'+nH+' H</span> · <span style="color:var(--m);font-weight:700">'+nM+' M</span>'+(llegaron?' · '+llegaron+' llegaron':'')+'</div>'+
-        (faltan>libresTotal?'<div class="small" style="color:var(--sobre);font-weight:700;margin-top:4px">⚠ Faltan '+(faltan-libresTotal)+' lugar'+((faltan-libresTotal)!==1?'es':'')+' para los que quedan sin ubicar</div>':'')+
         hotelesHtml+
       '</div>'+
     '</div></div>';
@@ -893,7 +917,7 @@ function renderRooming(v){
   var selHint = sel ? '<span class="selhint">Resaltadas: las que tienen lugar'+(sel.genero?' y están vacías o con '+(sel.genero==='H'?'hombres':'mujeres'):'')+'.</span>' : '';
   var banner = sel ? '<div class="selbanner">Moviendo a <b>'+esc(sel.nombre)+'</b> — tocá la habitación de destino'+selHint+(sel.habId?' o <button class="btn sm" id="bSacar">Sacar de la habitación</button>':'')+'<button class="btn sm" id="bCancelSel" style="margin-left:auto">Cancelar</button></div>' : '';
 
-  var ests=[['todas','Todas'],['libre','Libres'],['parcial','Medio ocupar'],['completa','Completas'],['bloq','Bloqueadas']];
+  var ests=[['todas','Todas'],['libre','Libres'],['parcial','A medio ocupar'],['completa','Completas'],['bloq','Bloqueadas']];
   var filtros =
     (multiHotel()?'<div class="filters"><div class="seg" id="fHotel"><button data-v="" class="'+(!ui.fHotel?'on':'')+'">Todos los hoteles</button>'+
       state.hoteles.map(function(ht){ return '<button data-v="'+ht.id+'" class="'+(ui.fHotel===ht.id?'on':'')+'">🏨 '+esc(ht.nombre)+'</button>'; }).join('')+'</div></div>':'')+
@@ -902,7 +926,7 @@ function renderRooming(v){
       '<div class="seg" id="fEst">'+ests.map(function(e){return '<button data-v="'+e[0]+'" class="'+(ui.fEst===e[0]?'on':'')+'">'+e[1]+'</button>';}).join('')+'</div>'+
       '<select id="fTipo"><option value="">Todos los tipos</option>'+state.tipos.map(function(t){return '<option value="'+t.id+'"'+(ui.fTipo===t.id?' selected':'')+'>'+esc(t.nombre)+'</option>';}).join('')+'</select>'+
       (pisos().length>1?'<select id="fPiso"><option value="__todos">Todos los pisos</option>'+pisos().map(function(p){ var v=p||'__sin'; return '<option value="'+esc(v)+'"'+(ui.fPiso===v?' selected':'')+'>'+(p?'Piso '+esc(p):'Sin piso')+'</option>';}).join('')+'</select>':'')+
-      '<select id="fGen"><option value="">H y M</option><option value="H"'+(ui.fGen==='H'?' selected':'')+'>Solo hombres</option><option value="M"'+(ui.fGen==='M'?' selected':'')+'>Solo mujeres</option><option value="mix"'+(ui.fGen==='mix'?' selected':'')+'>Mixtas</option></select>'+
+      '<select id="fGen"><option value="">Todos los géneros</option><option value="H"'+(ui.fGen==='H'?' selected':'')+'>Solo hombres</option><option value="M"'+(ui.fGen==='M'?' selected':'')+'>Solo mujeres</option><option value="mix"'+(ui.fGen==='mix'?' selected':'')+'>Mixtas</option></select>'+
     '</div>'+
     '<div class="legend"><span><i style="background:var(--libre)"></i>Libre</span><span><i style="background:var(--parcial)"></i>A medio ocupar</span><span><i style="background:var(--completa)"></i>Completa</span><span><i style="background:var(--sobre)"></i>Sobrecupo</span><span><i style="background:var(--bloq)"></i>Bloqueada</span><span><i style="background:var(--h)"></i>Hombre</span><span><i style="background:var(--m)"></i>Mujer</span><span>Cada rayita = 1 lugar (una matrimonial tiene 2)</span></div>';
 
@@ -1174,7 +1198,7 @@ function renderHabitaciones(v){
     '<div class="card"><h2>1 · Hoteles del evento</h2><p class="small muted" style="margin-top:-4px">Cargá todos los hoteles que usa este evento. Cada uno tiene sus propias habitaciones.</p>'+
      (H.length?'<div class="tblwrap"><table class="tbl rsp"><thead><tr><th>Nombre</th><th>Dirección / ciudad</th><th>Contacto</th><th>Hab.</th><th></th></tr></thead><tbody>'+
        H.map(function(ht){ var n=habsDeHotel(ht.id).length; return '<tr data-hotid="'+ht.id+'"><td class="full" data-l="Nombre"><input type="text" data-hof="nombre" value="'+esc(ht.nombre)+'"></td><td class="full" data-l="Dirección / ciudad"><input type="text" data-hof="direccion" value="'+esc(ht.direccion)+'"></td><td class="full" data-l="Contacto"><input type="text" data-hof="contacto" value="'+esc(ht.contacto)+'" placeholder="Tel. / mail"></td><td class="num" data-l="Hab.">'+n+'</td><td class="acc"><button class="ib" data-delhotel="'+ht.id+'" title="Eliminar hotel">🗑</button></td></tr>'; }).join('')+
-       '</tbody></table></div>':'<p class="small" style="color:var(--parcial);font-weight:600">Todavía no hay hoteles. Agregá el primero.</p>')+
+       '</tbody></table></div>':'<p class="small" style="color:var(--parcial-tx);font-weight:600">Todavía no hay hoteles. Agregá el primero.</p>')+
      '<div class="row" style="margin-top:10px"><input type="text" id="nhNom" placeholder="Nombre del hotel" style="flex:1"><button class="btn primary" id="bAddHotel">+ Agregar hotel</button></div>'+
     '</div>'+
     '<div class="card"><h2>2 · Tipos de habitación</h2><p class="small muted" style="margin-top:-4px">Valen para todos los hoteles. Cuántas personas entran en cada tipo. “Cama compartida” = matrimonial: el auto-asignar la deja para el final.</p>'+
@@ -1347,7 +1371,7 @@ function renderPersonas(v){
     '<div class="filters"><div class="seg" id="fAsig">'+[['','Todos ('+state.pers.length+')'],['sin','Sin habitación ('+nSin+')'],['con','Con habitación ('+nCon+')']].map(function(o){return '<button data-v="'+o[0]+'" class="'+(ui.fAsig===o[0]?'on':'')+'">'+o[1]+'</button>';}).join('')+'</div>'+
      (nSin?'<span class="small muted"><span class="sinhabsw"></span> amarillo = falta asignar habitación</span>':'')+'</div>'+
     (function(){ var pend=pendientesWA().length, conTel=state.pers.filter(function(p){return p.tel;}).length;
-       if(!conTel) return state.pers.some(function(p){return habById(p.habId);}) ? '<div class="row wabar"><span class="small" style="flex:1"><b>💬 Avisos por WhatsApp:</b> todavía nadie tiene teléfono cargado. Tocá <b>⟳ Traer</b> (a la izquierda) para sumar los teléfonos del formulario.</span></div>' : '';
+       if(!conTel) return state.pers.some(function(p){return habById(p.habId);}) ? '<div class="row wabar"><span class="small" style="flex:1"><b>💬 Avisos por WhatsApp:</b> todavía nadie tiene teléfono cargado. Tocá <b>⟳ Traer</b> en el cuadro “Traer inscriptos del formulario” para sumar los teléfonos.</span></div>' : '';
        return '<div class="row wabar"><span class="small" style="flex:1"><b>💬 Avisos por WhatsApp:</b> '+(pend?pend+' con habitación y teléfono todavía sin avisar.':'todos los que tienen habitación y teléfono ya fueron avisados.')+'</span>'+(pend?'<button class="btn sm wabtn" id="bWaPend">Avisar uno por uno</button>':'')+'</div>'; })()+
     (DUP.pares.length?'<div style="margin-bottom:10px">'+cardDuplicados()+'</div>':'')+
     (function(){ var ns=state.pers.filter(function(p){return p.genero&&p.genSug;}).length; return ns?'<div class="row" style="background:var(--parcial-bg);border-radius:9px;padding:8px 10px;margin-bottom:10px"><span class="small" style="flex:1"><b>'+ns+'</b> con género sugerido por el nombre (borde punteado). Corregí los que estén mal y después confirmá el resto.</span><button class="btn sm" id="bConfSug">✓ Confirmar los sugeridos</button></div>':''; })()+
