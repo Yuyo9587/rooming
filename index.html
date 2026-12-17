@@ -204,6 +204,48 @@ tr.sinhab td{background:#fff6d6}
 #toast{position:fixed;left:50%;bottom:22px;transform:translateX(-50%);z-index:60;display:flex;flex-direction:column;gap:6px;align-items:center;pointer-events:none}
 #toast div{background:#1f1b18;color:#fff;padding:10px 16px;border-radius:10px;font-weight:600;box-shadow:0 6px 20px rgba(0,0,0,.25);font-size:14px;max-width:90vw}
 .kbd{font-family:ui-monospace,monospace;font-size:12.5px;background:#f3eee9;border-radius:5px;padding:1px 5px}
+
+/* ---------- Solo celular / pantallas angostas (en la compu no cambia nada) ---------- */
+@media (max-width:900px){
+  /* Barra fija abajo mientras se mueve a alguien */
+  .selbanner{position:fixed;left:0;right:0;bottom:0;top:auto;z-index:40;margin:0;border-radius:14px 14px 0 0;padding:10px 14px calc(10px + env(safe-area-inset-bottom));box-shadow:0 -6px 20px rgba(0,0,0,.22);gap:6px 10px}
+  .selbanner .selhint{flex-basis:100%;order:3}
+  .selbanner .btn{min-height:40px;padding:6px 14px;font-size:14px}
+  body.moviendo main{padding-bottom:170px}
+  body.moviendo #toast{bottom:150px}
+
+  /* Pestañas Personas y Hoteles: una sola columna, sin correrse de costado */
+  .cols{grid-template-columns:minmax(0,1fr)!important}
+  .cols>*{min-width:0}
+  .board{grid-template-columns:minmax(0,1fr)}
+  .board>*{min-width:0}
+  .seg{display:flex;flex-wrap:wrap;max-width:100%}
+  .seg button{flex:1 1 auto;border-bottom:1px solid var(--line);margin-bottom:-1px}
+  .pcols>.stack{order:2}
+  .tbl.rsp,.tbl.rsp tbody{display:block}
+  .tbl.rsp thead{display:none}
+  .tbl.rsp tr{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:8px 10px;padding:12px;margin-bottom:10px;border:1px solid var(--line);border-radius:10px;background:#fff}
+  .tbl.rsp.c4 tr{grid-template-columns:repeat(4,minmax(0,1fr))}
+  .tbl.rsp td{display:flex;flex-direction:column;justify-content:flex-end;gap:3px;padding:0;border:0;min-width:0;background:transparent!important}
+  .tbl.rsp td[data-l]::before{content:attr(data-l);font-size:12px;font-weight:600;color:var(--muted)}
+  .tbl.rsp td.s2{grid-column:span 2}
+  .tbl.rsp td.full{grid-column:1/-1}
+  .tbl.rsp td.acc{flex-direction:row;align-items:center;justify-content:flex-end;gap:6px}
+  .tbl.rsp td.ck{justify-content:flex-start}
+  .tbl.rsp td.ck input{width:22px;height:22px;margin:6px 0}
+  .tbl.rsp td.num{font-weight:600;padding-top:2px}
+  .tbl.rsp input[type=text],.tbl.rsp input[type=tel],.tbl.rsp input[type=number],.tbl.rsp select{width:100%!important;min-width:0!important;font-size:15px;padding:7px 9px}
+  .tbl.rsp .hotcell{max-width:none;white-space:normal}
+  .tbl.rsp tr.sinhab{background:#fff6d6;border-color:#e8c96a}
+  .tbl.rsp tr.duptr{background:#fff1f1;border-color:#f0c9c9}
+
+  /* Botones chiquitos: zona para tocar más grande y la × separada del lápiz */
+  .ib{min-width:40px;min-height:40px;display:inline-flex;align-items:center;justify-content:center;font-size:17px}
+  .occ li{gap:6px}
+  .occ li [data-unassign]{margin-left:8px}
+  .rh .ib{margin:-9px -8px -9px 0}
+  .chip{padding:4px 4px 4px 8px}
+}
 </style>
 </head>
 <body>
@@ -393,7 +435,7 @@ if(!state.migr.singleMat){
   state.migr.singleMat=true;
 }
 
-var ui = { avCerr:{dup:false, rev:false}, tab:'rooming', sel:null, q:'', fEst:'todas', fTipo:'', fPiso:'', fGen:'', fHotel:'', qPool:'', qPers:'', fCuartel:'', fAsig:'', fHotP:'' };
+var ui = { avCerr:{dup:false, rev:false}, volverY:null, tab:'rooming', sel:null, q:'', fEst:'todas', fTipo:'', fPiso:'', fGen:'', fHotel:'', qPool:'', qPers:'', fCuartel:'', fAsig:'', fHotP:'' };
 var undoStack = [];
 var ART = null, DL = null, MCP = null, capsReady = false;
 
@@ -588,7 +630,7 @@ function asignar(pid, hid, mantenerSel){
   if(hid===null){ if(p.habId){ commit(function(){ p.habId=null; }); toast(p.nombre+' quedó sin habitación'); } return; }
   var h=habById(hid); if(!h || p.habId===hid) return;
   var probs=problemasAsignar(p,h);
-  var hacer=function(){ if(mantenerSel) ui.sel=null; commit(function(){ p.habId=hid; p.llego = p.llego; }); toast(p.nombre+' → '+etiquetaHab(h)); };
+  var hacer=function(){ if(mantenerSel) ui.sel=null; commit(function(){ p.habId=hid; p.llego = p.llego; }); toast(p.nombre+' → '+etiquetaHab(h)); if(mantenerSel) volverALista(); };
   if(probs.length){
     // Si se cancela el aviso, la persona sigue elegida para tocar otra habitación.
     if(mantenerSel){ ui.sel=pid; render(); }
@@ -711,6 +753,7 @@ function render(){
   calcDuplicados();
   renderHeader();
   var v=$('#view');
+  document.body.classList.toggle('moviendo', ui.tab==='rooming' && !!ui.sel);
   if(ui.tab==='habitaciones') renderHabitaciones(v);
   else if(ui.tab==='personas') renderPersonas(v);
   else if(ui.tab==='evento') renderEvento(v);
@@ -720,7 +763,18 @@ function leerHash(){
   var h=(location.hash||'').replace('#','');
   ui.tab = TABS.some(function(t){return t[0]===h;}) ? h : 'rooming';
 }
-window.addEventListener('hashchange', function(){ leerHash(); ui.sel=null; render(); });
+window.addEventListener('hashchange', function(){ leerHash(); ui.sel=null; ui.volverY=null; render(); });
+/* En el celular: al elegir a alguien de la lista se va a las habitaciones, y al terminar se vuelve a la lista. */
+function esCelu(){ return !!(window.matchMedia && window.matchMedia('(max-width:900px)').matches); }
+function irAHabitaciones(){
+  var s=$('#view section .hotelblock') || $('#view section .floor') || $('#view section'); if(!s) return;
+  window.scrollTo(0, s.getBoundingClientRect().top + window.pageYOffset - 6);
+}
+function volverALista(){
+  if(ui.volverY==null) return;
+  var y=ui.volverY; ui.volverY=null;
+  if(esCelu()) window.scrollTo(0, y);
+}
 
 /* ---------- vista Rooming ---------- */
 function personaChip(p, extraCls){
@@ -891,7 +945,7 @@ function renderRooming(v){
   $('#bAuto').onclick=autoAsignar;
   if($('#bTraer2')) $('#bTraer2').onclick=function(){ traerDePlanilla(true); };
   $('#bVaciar').onclick=function(){ confirmar('Vaciar todas las habitaciones','<p>Todas las personas vuelven a “Sin habitación”. Las habitaciones y la lista de gente no se borran.</p>','Vaciar',true).then(function(ok){ if(ok) commit(function(){ state.pers.forEach(function(p){p.habId=null;}); }); }); };
-  if($('#bCancelSel')) $('#bCancelSel').onclick=function(){ ui.sel=null; render(); };
+  if($('#bCancelSel')) $('#bCancelSel').onclick=function(){ ui.sel=null; render(); volverALista(); };
   if($('#bSacar')) $('#bSacar').onclick=function(){ var id=ui.sel; ui.sel=null; asignar(id,null); render(); };
 }
 
@@ -907,7 +961,12 @@ function bindViewEvents(){
     var pk=t.closest('[data-pick]');
     var room=t.closest('.room');
     if(pk && !(ui.sel && room && ui.sel!==pk.dataset.pick)){
-      ui.sel = ui.sel===pk.dataset.pick ? null : pk.dataset.pick; render(); return;
+      ui.sel = ui.sel===pk.dataset.pick ? null : pk.dataset.pick;
+      var desdeLista = !!(ui.sel && esCelu() && pk.closest('#pool'));
+      if(ui.sel) ui.volverY = desdeLista ? window.pageYOffset : null;
+      render();
+      if(desdeLista) irAHabitaciones(); else if(!ui.sel) volverALista();
+      return;
     }
     if(ui.sel && room){ var id=ui.sel; ui.sel=null; asignar(id, room.dataset.hab, true); render(); return; }
     if(ui.sel && t.closest('#pool')){ var id2=ui.sel; ui.sel=null; asignar(id2,null); render(); return; }
@@ -1094,11 +1153,11 @@ function renderHabitaciones(v){
   var tot=lugaresDe(state.habs);
   var optHoteles=function(sel){ return H.map(function(ht){ return '<option value="'+ht.id+'"'+(ht.id===sel?' selected':'')+'>'+esc(ht.nombre)+'</option>'; }).join(''); };
   var filaHab=function(h){
-    return '<tr data-hid="'+h.id+'"><td><input type="text" data-hf="num" value="'+esc(h.num)+'" style="width:70px"></td><td><input type="text" data-hf="piso" value="'+esc(h.piso)+'" style="width:55px"></td>'+
-      '<td><select data-hf="tipoId">'+state.tipos.map(function(t){return '<option value="'+t.id+'"'+(t.id===h.tipoId?' selected':'')+'>'+esc(t.nombre)+'</option>';}).join('')+'</select></td>'+
-      (multiHotel()?'<td><select data-hf="hotelId" title="Pasar a otro hotel" style="min-width:130px">'+optHoteles(h.hotelId)+'</select></td>':'')+
-      '<td><input type="checkbox" data-hf="mixta"'+(h.mixta?' checked':'')+'></td><td><input type="checkbox" data-hf="bloqueada"'+(h.bloqueada?' checked':'')+'></td>'+
-      '<td><input type="text" data-hf="notas" value="'+esc(h.notas)+'"></td><td>'+occOf(h).length+'/'+capOf(h)+'</td><td><button class="ib" data-delhab="'+h.id+'" title="Eliminar">🗑</button></td></tr>';
+    return '<tr data-hid="'+h.id+'"><td data-l="Nº"><input type="text" data-hf="num" value="'+esc(h.num)+'" style="width:70px"></td><td data-l="Piso"><input type="text" data-hf="piso" value="'+esc(h.piso)+'" style="width:55px"></td>'+
+      '<td class="s2" data-l="Tipo"><select data-hf="tipoId">'+state.tipos.map(function(t){return '<option value="'+t.id+'"'+(t.id===h.tipoId?' selected':'')+'>'+esc(t.nombre)+'</option>';}).join('')+'</select></td>'+
+      (multiHotel()?'<td class="s2" data-l="Hotel"><select data-hf="hotelId" title="Pasar a otro hotel" style="min-width:130px">'+optHoteles(h.hotelId)+'</select></td>':'')+
+      '<td class="ck" data-l="Mixta"><input type="checkbox" data-hf="mixta"'+(h.mixta?' checked':'')+'></td><td class="ck" data-l="Bloq."><input type="checkbox" data-hf="bloqueada"'+(h.bloqueada?' checked':'')+'></td>'+
+      '<td class="full" data-l="Notas"><input type="text" data-hf="notas" value="'+esc(h.notas)+'"></td><td class="num s2" data-l="Ocupación">'+occOf(h).length+'/'+capOf(h)+'</td><td class="acc s2"><button class="ib" data-delhab="'+h.id+'" title="Eliminar">🗑</button></td></tr>';
   };
   var cabeza='<thead><tr><th>Nº</th><th>Piso</th><th>Tipo</th>'+(multiHotel()?'<th>Hotel</th>':'')+'<th title="Mixta permitida">Mixta</th><th title="Bloqueada">Bloq.</th><th>Notas</th><th>Ocup.</th><th></th></tr></thead>';
   var ordenadas=habsOrdenadas();
@@ -1106,21 +1165,21 @@ function renderHabitaciones(v){
     H.map(function(ht){
       var hs=ordenadas.filter(function(h){return h.hotelId===ht.id;}); var L=lugaresDe(hs);
       return '<div style="margin-top:14px"><div class="hotelhead"><h3>🏨 '+esc(ht.nombre)+'</h3><span class="small muted">'+hs.length+' hab. · '+L.cap+' lugares</span></div>'+
-        (hs.length?'<div class="tblwrap"><table class="tbl">'+cabeza+'<tbody>'+hs.map(filaHab).join('')+'</tbody></table></div>':'<p class="small muted">Este hotel todavía no tiene habitaciones.</p>')+'</div>';
+        (hs.length?'<div class="tblwrap"><table class="tbl rsp c4">'+cabeza+'<tbody>'+hs.map(filaHab).join('')+'</tbody></table></div>':'<p class="small muted">Este hotel todavía no tiene habitaciones.</p>')+'</div>';
     }).join('');
 
   v.innerHTML=
   '<div class="cols">'+
    '<div class="stack">'+
     '<div class="card"><h2>1 · Hoteles del evento</h2><p class="small muted" style="margin-top:-4px">Cargá todos los hoteles que usa este evento. Cada uno tiene sus propias habitaciones.</p>'+
-     (H.length?'<div class="tblwrap"><table class="tbl"><thead><tr><th>Nombre</th><th>Dirección / ciudad</th><th>Contacto</th><th>Hab.</th><th></th></tr></thead><tbody>'+
-       H.map(function(ht){ var n=habsDeHotel(ht.id).length; return '<tr data-hotid="'+ht.id+'"><td><input type="text" data-hof="nombre" value="'+esc(ht.nombre)+'"></td><td><input type="text" data-hof="direccion" value="'+esc(ht.direccion)+'"></td><td><input type="text" data-hof="contacto" value="'+esc(ht.contacto)+'" placeholder="Tel. / mail"></td><td>'+n+'</td><td><button class="ib" data-delhotel="'+ht.id+'" title="Eliminar hotel">🗑</button></td></tr>'; }).join('')+
+     (H.length?'<div class="tblwrap"><table class="tbl rsp"><thead><tr><th>Nombre</th><th>Dirección / ciudad</th><th>Contacto</th><th>Hab.</th><th></th></tr></thead><tbody>'+
+       H.map(function(ht){ var n=habsDeHotel(ht.id).length; return '<tr data-hotid="'+ht.id+'"><td class="full" data-l="Nombre"><input type="text" data-hof="nombre" value="'+esc(ht.nombre)+'"></td><td class="full" data-l="Dirección / ciudad"><input type="text" data-hof="direccion" value="'+esc(ht.direccion)+'"></td><td class="full" data-l="Contacto"><input type="text" data-hof="contacto" value="'+esc(ht.contacto)+'" placeholder="Tel. / mail"></td><td class="num" data-l="Hab.">'+n+'</td><td class="acc"><button class="ib" data-delhotel="'+ht.id+'" title="Eliminar hotel">🗑</button></td></tr>'; }).join('')+
        '</tbody></table></div>':'<p class="small" style="color:var(--parcial);font-weight:600">Todavía no hay hoteles. Agregá el primero.</p>')+
      '<div class="row" style="margin-top:10px"><input type="text" id="nhNom" placeholder="Nombre del hotel" style="flex:1"><button class="btn primary" id="bAddHotel">+ Agregar hotel</button></div>'+
     '</div>'+
     '<div class="card"><h2>2 · Tipos de habitación</h2><p class="small muted" style="margin-top:-4px">Valen para todos los hoteles. Cuántas personas entran en cada tipo. “Cama compartida” = matrimonial: el auto-asignar la deja para el final.</p>'+
-     '<div class="tblwrap"><table class="tbl"><thead><tr><th>Nombre</th><th>Personas</th><th>Cama compartida</th><th>Hab.</th><th></th></tr></thead><tbody>'+
-     resumen.map(function(r){ var t=r.t; return '<tr data-tid="'+t.id+'"><td><input type="text" data-tf="nombre" value="'+esc(t.nombre)+'"></td><td><input type="number" min="1" max="20" data-tf="cap" value="'+t.cap+'"></td><td><input type="checkbox" data-tf="compartida"'+(t.compartida?' checked':'')+'></td><td>'+r.n+'</td><td><button class="ib" data-deltipo="'+t.id+'" title="Eliminar tipo">🗑</button></td></tr>'; }).join('')+
+     '<div class="tblwrap"><table class="tbl rsp c4"><thead><tr><th>Nombre</th><th>Personas</th><th>Cama compartida</th><th>Hab.</th><th></th></tr></thead><tbody>'+
+     resumen.map(function(r){ var t=r.t; return '<tr data-tid="'+t.id+'"><td class="full" data-l="Nombre"><input type="text" data-tf="nombre" value="'+esc(t.nombre)+'"></td><td data-l="Personas"><input type="number" min="1" max="20" data-tf="cap" value="'+t.cap+'"></td><td class="ck" data-l="Cama compartida"><input type="checkbox" data-tf="compartida"'+(t.compartida?' checked':'')+'></td><td class="num" data-l="Hab.">'+r.n+'</td><td class="acc"><button class="ib" data-deltipo="'+t.id+'" title="Eliminar tipo">🗑</button></td></tr>'; }).join('')+
      '</tbody></table></div>'+
      '<div class="row" style="margin-top:10px"><input type="text" id="ntNom" placeholder="Ej: Suite, Dúplex, Quíntuple…" style="flex:1"><input type="number" id="ntCap" min="1" max="20" value="2" style="width:70px" title="Personas"><button class="btn" id="bAddTipo">+ Agregar tipo</button></div>'+
     '</div>'+
@@ -1261,7 +1320,7 @@ function renderPersonas(v){
   var nCubreSi=state.pers.filter(function(p){return p.cubre==='Sí';}).length, nCubreNo=state.pers.filter(function(p){return p.cubre==='No';}).length;
   var porC={}; state.pers.forEach(function(p){ var k=grupoDe(p)||'(sin cuartel)'; porC[k]=porC[k]||{n:0,H:0,M:0}; porC[k].n++; if(p.genero) porC[k][p.genero]++; });
   v.innerHTML=
-  '<div class="cols" style="grid-template-columns:minmax(0,1fr) minmax(0,2fr)">'+
+  '<div class="cols pcols" style="grid-template-columns:minmax(0,1fr) minmax(0,2fr)">'+
    '<div class="stack">'+
     cardFormulario()+
     '<div class="card"><h2>Agregar persona</h2>'+
@@ -1292,17 +1351,17 @@ function renderPersonas(v){
        return '<div class="row wabar"><span class="small" style="flex:1"><b>💬 Avisos por WhatsApp:</b> '+(pend?pend+' con habitación y teléfono todavía sin avisar.':'todos los que tienen habitación y teléfono ya fueron avisados.')+'</span>'+(pend?'<button class="btn sm wabtn" id="bWaPend">Avisar uno por uno</button>':'')+'</div>'; })()+
     (DUP.pares.length?'<div style="margin-bottom:10px">'+cardDuplicados()+'</div>':'')+
     (function(){ var ns=state.pers.filter(function(p){return p.genero&&p.genSug;}).length; return ns?'<div class="row" style="background:var(--parcial-bg);border-radius:9px;padding:8px 10px;margin-bottom:10px"><span class="small" style="flex:1"><b>'+ns+'</b> con género sugerido por el nombre (borde punteado). Corregí los que estén mal y después confirmá el resto.</span><button class="btn sm" id="bConfSug">✓ Confirmar los sugeridos</button></div>':''; })()+
-    (lista.length?'<div class="tblwrap"><table class="tbl"><thead><tr><th>Nombre</th><th>Cuartel</th><th>Gén.</th><th>Cargo</th><th title="Cubre Federación">Cubre Fed.</th>'+(mh?'<th>Hotel</th>':'')+'<th>Habitación</th><th title="Llegó / retiró llave">Llegó</th><th></th></tr></thead><tbody>'+
+    (lista.length?'<div class="tblwrap"><table class="tbl rsp"><thead><tr><th>Nombre</th><th>Cuartel</th><th>Gén.</th><th>Cargo</th><th title="Cubre Federación">Cubre Fed.</th>'+(mh?'<th>Hotel</th>':'')+'<th>Habitación</th><th title="Llegó / retiró llave">Llegó</th><th></th></tr></thead><tbody>'+
      lista.map(function(p){
       var hb=habById(p.habId);
-      return '<tr data-pid2="'+p.id+'"'+(dupDe(p).length?' class="duptr"':(!hb?' class="sinhab"':''))+'><td><input type="text" data-pf="nombre" value="'+esc(p.nombre)+'"'+(dupDe(p).length?' title="Posible duplicado de: '+esc(dupDe(p).map(function(x){return x.nombre;}).join(', '))+'"':'')+'>'+(dupDe(p).length?'<div class="dupb" style="margin-top:2px">⚠ ¿Duplicado?</div>':'')+'</td><td>'+selectCuartel(p.cuartel,'data-pf="cuartel" title="'+esc(p.region||'')+'"', p.region?esc(p.region)+' (elegir)':'')+'</td>'+
-       '<td><select data-pf="genero" style="width:62px'+(p.genSug?';border-style:dashed;border-color:var(--parcial)':'')+'" title="'+(p.genSug?'Sugerido por el nombre: confirmalo':'')+'"><option value="">?</option><option value="H"'+(p.genero==='H'?' selected':'')+'>H</option><option value="M"'+(p.genero==='M'?' selected':'')+'>M</option></select></td>'+
-       '<td><input type="text" data-pf="cargo" value="'+esc(p.cargo)+'"></td>'+
-       '<td>'+selectCubre(p.cubre,'data-pf="cubre" style="width:64px"')+'</td>'+
-       (mh?'<td class="hotcell">'+(hb?'🏨 '+esc(hotelOf(hb).nombre):'<span class="muted">—</span>')+'</td>':'')+
-       '<td><select data-pf="habId">'+opcionesHab(p.habId)+'</select></td>'+
-       '<td><input type="checkbox" data-pf="llego"'+(p.llego?' checked':'')+'></td>'+
-       '<td style="white-space:nowrap">'+botonWA(p)+'<button class="ib" data-editp2="'+p.id+'" title="Más datos">✎</button><button class="ib" data-delp="'+p.id+'" title="Eliminar">🗑</button></td></tr>';
+      return '<tr data-pid2="'+p.id+'"'+(dupDe(p).length?' class="duptr"':(!hb?' class="sinhab"':''))+'><td class="full" data-l="Nombre"><input type="text" data-pf="nombre" value="'+esc(p.nombre)+'"'+(dupDe(p).length?' title="Posible duplicado de: '+esc(dupDe(p).map(function(x){return x.nombre;}).join(', '))+'"':'')+'>'+(dupDe(p).length?'<div class="dupb" style="margin-top:2px">⚠ ¿Duplicado?</div>':'')+'</td><td data-l="Cuartel">'+selectCuartel(p.cuartel,'data-pf="cuartel" title="'+esc(p.region||'')+'"', p.region?esc(p.region)+' (elegir)':'')+'</td>'+
+       '<td data-l="Género"><select data-pf="genero" style="width:62px'+(p.genSug?';border-style:dashed;border-color:var(--parcial)':'')+'" title="'+(p.genSug?'Sugerido por el nombre: confirmalo':'')+'"><option value="">?</option><option value="H"'+(p.genero==='H'?' selected':'')+'>H</option><option value="M"'+(p.genero==='M'?' selected':'')+'>M</option></select></td>'+
+       '<td data-l="Cargo"><input type="text" data-pf="cargo" value="'+esc(p.cargo)+'"></td>'+
+       '<td data-l="Cubre Fed.">'+selectCubre(p.cubre,'data-pf="cubre" style="width:64px"')+'</td>'+
+       (mh?'<td class="hotcell num" data-l="Hotel">'+(hb?'🏨 '+esc(hotelOf(hb).nombre):'<span class="muted">—</span>')+'</td>':'')+
+       '<td'+(mh?'':' class="full"')+' data-l="Habitación"><select data-pf="habId">'+opcionesHab(p.habId)+'</select></td>'+
+       '<td class="ck" data-l="Llegó"><input type="checkbox" data-pf="llego"'+(p.llego?' checked':'')+'></td>'+
+       '<td class="acc" style="white-space:nowrap">'+botonWA(p)+'<button class="ib" data-editp2="'+p.id+'" title="Más datos">✎</button><button class="ib" data-delp="'+p.id+'" title="Eliminar">🗑</button></td></tr>';
      }).join('')+'</tbody></table></div>' : '<p class="muted">'+(state.pers.length?'Sin resultados.':'Todavía no hay personas cargadas.')+'</p>')+
    '</div>'+
   '</div>';
