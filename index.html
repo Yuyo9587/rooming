@@ -1245,7 +1245,7 @@ function renderPersonas(v){
     '<div class="filters"><div class="seg" id="fAsig">'+[['','Todos ('+state.pers.length+')'],['sin','Sin habitación ('+nSin+')'],['con','Con habitación ('+nCon+')']].map(function(o){return '<button data-v="'+o[0]+'" class="'+(ui.fAsig===o[0]?'on':'')+'">'+o[1]+'</button>';}).join('')+'</div>'+
      (nSin?'<span class="small muted"><span class="sinhabsw"></span> amarillo = falta asignar habitación</span>':'')+'</div>'+
     (function(){ var pend=pendientesWA().length, conTel=state.pers.filter(function(p){return p.tel;}).length;
-       if(!conTel) return '';
+       if(!conTel) return state.pers.some(function(p){return habById(p.habId);}) ? '<div class="row wabar"><span class="small" style="flex:1"><b>💬 Avisos por WhatsApp:</b> todavía nadie tiene teléfono cargado. Tocá <b>⟳ Traer</b> (a la izquierda) para sumar los teléfonos del formulario.</span></div>' : '';
        return '<div class="row wabar"><span class="small" style="flex:1"><b>💬 Avisos por WhatsApp:</b> '+(pend?pend+' con habitación y teléfono todavía sin avisar.':'todos los que tienen habitación y teléfono ya fueron avisados.')+'</span>'+(pend?'<button class="btn sm wabtn" id="bWaPend">Avisar uno por uno</button>':'')+'</div>'; })()+
     (DUP.pares.length?'<div style="margin-bottom:10px">'+cardDuplicados()+'</div>':'')+
     (function(){ var ns=state.pers.filter(function(p){return p.genero&&p.genSug;}).length; return ns?'<div class="row" style="background:var(--parcial-bg);border-radius:9px;padding:8px 10px;margin-bottom:10px"><span class="small" style="flex:1"><b>'+ns+'</b> con género sugerido por el nombre (borde punteado). Corregí los que estén mal y después confirmá el resto.</span><button class="btn sm" id="bConfSug">✓ Confirmar los sugeridos</button></div>':''; })()+
@@ -1461,6 +1461,17 @@ function clasificar(lista){
   });
   return {nuevos:nuevos, yaEstan:yaEstan, omitidos:omitidos, repetidos:repetidos};
 }
+function completarExistentes(yaEstan){
+  var n=0;
+  yaEstan.forEach(function(x){
+    var v=x.viejo, nu=x.nuevo, cambio=false;
+    ['dni','tel','cargo','cuartel','region','cubre'].forEach(function(f){ if(!v[f] && nu[f]){ v[f]=nu[f]; cambio=true; } });
+    if(!v.genero && nu.genero){ v.genero=nu.genero; v.genSug=nu.genSug; cambio=true; }
+    if(!v.origen) v.origen='form';
+    if(cambio) n++;
+  });
+  return n;
+}
 function abrirMapeo(filas, titulo, auto){
   if(!filas || filas.length<2){ toast('La planilla no tiene respuestas todavía'); return; }
   var head=filas[0].map(function(h){ return String(h).replace(/\s+/g,' ').trim(); });
@@ -1471,8 +1482,13 @@ function abrirMapeo(filas, titulo, auto){
   if(auto && state.evento.mapeo){
     var c0=clasificar(construirPersonas(filas,map,opt));
     if(!c0.nuevos.length){
-      state.evento.sheetSync=Date.now(); persist(); render();
-      toast('No hay inscriptos nuevos ('+(filas.length-1)+' respuestas en la planilla)', 4000); return;
+      var nAct=0;
+      commit(function(){
+        state.evento.sheetSync=Date.now();
+        if(map.tel) state.evento.mapeo.tel=map.tel;
+        nAct=completarExistentes(c0.yaEstan);
+      });
+      toast('No hay inscriptos nuevos ('+(filas.length-1)+' respuestas en la planilla)'+(nAct?' · '+nAct+' actualizado'+(nAct!==1?'s':'')+' (teléfono u otros datos)':'')+(!map.tel?' · No encontré la columna del teléfono':''), 5000); return;
     }
   }
   var sel=function(k){ return '<select data-map="'+k+'"><option value="">— no usar —</option>'+head.map(function(h){ return '<option'+(map[k]===h?' selected':'')+' value="'+esc(h)+'">'+esc(h.length>60?h.slice(0,57)+'…':h)+'</option>'; }).join('')+'</select>'; };
@@ -1529,13 +1545,7 @@ function abrirMapeo(filas, titulo, auto){
     commit(function(){
       state.evento.mapeo=c.r.m; state.evento.opciones=c.r.op; state.evento.sheetSync=Date.now();
       c.nuevos.forEach(function(p){ state.pers.push(Object.assign({id:uid(), habId:null, llego:false, origen:'form'}, p)); });
-      c.yaEstan.forEach(function(x){
-        var v=x.viejo, n=x.nuevo, cambio=false;
-        ['dni','tel','cargo','cuartel','region','cubre'].forEach(function(f){ if(!v[f] && n[f]){ v[f]=n[f]; cambio=true; } });
-        if(!v.genero && n.genero){ v.genero=n.genero; v.genSug=n.genSug; cambio=true; }
-        if(!v.origen) v.origen='form';
-        if(cambio) completados++;
-      });
+      completados=completarExistentes(c.yaEstan);
     });
     toast(c.nuevos.length+' inscripto'+(c.nuevos.length!==1?'s':'')+' agregado'+(c.nuevos.length!==1?'s':'')+(completados?' · '+completados+' actualizado'+(completados!==1?'s':''):''), 4000);
   };
